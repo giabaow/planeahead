@@ -1,0 +1,27 @@
+cat > .gitignore << 'EOF'
+__pycache__/
+*.pyc
+.venv/
+.env
+.env.*
+!.env.example
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+node_modules/
+dist/
+.vite/
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
+*.log
+.DS_Store
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+*credentials*.json
+*.pem
+*.key
+EOF
