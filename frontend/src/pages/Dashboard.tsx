@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import { checkWeather } from "../api/agents";
 import type { AgentFinding } from "../api/agents";
+import FlightMap from '../components/FlightMap'
 
 export default function Dashboard() {
   const [status, setStatus] = useState("checking...");
@@ -26,6 +27,11 @@ export default function Dashboard() {
       <p className="text-slate-400">
         Backend health: <span className="text-teal-400">{status}</span>
       </p>
+
+      <div className="mb-6">
+  <h2 className="text-lg font-semibold mb-2">Live Traffic</h2>
+  <FlightMap />
+</div>
 
       <button
         onClick={handleCheckWeather}

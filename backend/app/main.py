@@ -4,7 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.logging import configure_logging, log
 from app.core.config import settings
 from app.services.db import init_db
-from app.api import health, auth, agents
+from app.api import health, auth, agents, flights
 
 configure_logging()
 
@@ -21,7 +21,7 @@ app.add_middleware(
 app.include_router(health.router)
 app.include_router(auth.router)
 app.include_router(agents.router)
-
+app.include_router(flights.router)
 
 @app.on_event("startup")
 def on_startup():
