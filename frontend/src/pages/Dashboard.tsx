@@ -1,0 +1,48 @@
+// frontend/src/pages/Dashboard.tsx
+import { useEffect, useState } from "react";
+import { api } from "../api/client";
+import { checkWeather } from "../api/agents";
+import type { AgentFinding } from "../api/agents";
+
+export default function Dashboard() {
+  const [status, setStatus] = useState("checking...");
+  const [weather, setWeather] = useState<AgentFinding | null>(null);
+
+  async function handleCheckWeather() {
+    const result = await checkWeather("KJFK");
+    setWeather(result);
+  }
+
+  useEffect(() => {
+    api
+      .get("/api/health")
+      .then((res) => setStatus(res.data.status))
+      .catch(() => setStatus("error"));
+  }, []);
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100 p-8">
+      <h1 className="text-2xl font-semibold mb-2">Ops Dashboard</h1>
+      <p className="text-slate-400">
+        Backend health: <span className="text-teal-400">{status}</span>
+      </p>
+
+      <button
+        onClick={handleCheckWeather}
+        className="mt-4 bg-teal-600 px-4 py-2 rounded"
+      >
+        Check JFK Weather
+      </button>
+      {weather && (
+        <div
+          className={`mt-4 p-4 rounded ${weather.severity_class === "safety" ? "bg-red-950 border border-red-500" : "bg-slate-900"}`}
+        >
+          <p className="font-semibold">
+            {weather.agent_name} — {weather.severity_class}
+          </p>
+          <p className="text-sm text-slate-300">{weather.summary}</p>
+        </div>
+      )}
+    </div>
+  );
+}
