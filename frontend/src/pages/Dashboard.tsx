@@ -20,6 +20,8 @@ export default function Dashboard() {
     setPipeline(result);
   }
 
+
+
   useEffect(() => {
     api
       .get("/api/health")

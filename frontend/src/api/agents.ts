@@ -24,3 +24,4 @@ export async function runPipeline(icaoCode: string): Promise<PipelineResult> {
   const res = await api.get(`/api/agents/pipeline/${icaoCode}`)
   return res.data
 }
+
