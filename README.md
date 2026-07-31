@@ -15,6 +15,9 @@ AeroOps AI runs a multi-agent pipeline that:
 
 Every agent output is tagged `severity_class: "safety"` or `"operational"`. Safety findings never enter the delay-prediction fusion logic, and hard-block cases (e.g. an aircraft past its maintenance deadline) are enforced at the **LangGraph orchestration level** — a conditional edge that routes execution away from downstream scoring — not by asking the LLM nicely. This is deliberate: an LLM's instruction-following is not reliable enough to be the only thing standing between a safety hazard and a scheduling decision.
 
+## Demo
+
+
 ## Architecture
 
 ```
