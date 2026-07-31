@@ -1,6 +1,7 @@
 # backend/app/models/db.py
 from datetime import UTC, datetime
 from sqlmodel import Field, SQLModel
+from datetime import date
 
 
 class User(SQLModel, table=True):
@@ -35,3 +36,11 @@ class HazardReport(SQLModel, table=True):
     cleared_at: datetime | None = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC)
 )
+
+class Aircraft(SQLModel, table=True):
+    id: str = Field(primary_key=True)  # dùng icao24 làm id luôn, cho đơn giản
+    tail_number: str
+    model: str
+    last_check_date: date
+    next_check_due: date
+    status: str = "airworthy"  # airworthy | overdue | grounde
