@@ -18,14 +18,6 @@
 
 ---
 
-## 📸 Screenshots
-
-| AI Copilot | Flight Dashboard |
-|------------|------------------|
-| ![](demo/agent_demo.png) | ![](demo/flight_alert.png) |
-
----
-
 ## 🏗️ Architecture
 
 ```text
