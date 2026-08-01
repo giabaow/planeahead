@@ -44,3 +44,24 @@ class Aircraft(SQLModel, table=True):
     last_check_date: date
     next_check_due: date
     status: str = "airworthy"  # airworthy | overdue | grounde
+
+class CrewMember(SQLModel, table=True):
+    id: str = Field(primary_key=True)
+    name: str
+    role: str
+    base_airport: str
+    duty_hours_used: float = 0.0
+    duty_hours_limit: float = 100.0
+
+
+class CrewReassignmentProposal(SQLModel, table=True):
+    id: str = Field(primary_key=True)
+    flight_id: str | None = None
+    aircraft_id: str | None = None
+    proposed_by_agent: str = "crew_assignment_agent"
+    crew_member_id: str
+    reason: str
+    status: str = "pending"
+    approved_by: str | None = None
+    decided_at: datetime | None = None
+    created_at: datetime = Field(default_factory=datetime.utcnow)

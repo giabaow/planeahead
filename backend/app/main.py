@@ -1,10 +1,10 @@
-# backend/app/main.py
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.logging import configure_logging, log
 from app.core.config import settings
 from app.services.db import init_db
-from app.api import health, auth, agents, flights
+from app.api import health, auth, agents, flights, crew
 
 configure_logging()
 
@@ -22,6 +22,7 @@ app.include_router(health.router)
 app.include_router(auth.router)
 app.include_router(agents.router)
 app.include_router(flights.router)
+app.include_router(crew.router)
 
 @app.on_event("startup")
 def on_startup():
