@@ -1,7 +1,7 @@
 
 # AeroOps AI — Airline Operations Safety & Delay Intelligence
 
-An agentic AI system for airline Operations Control Centers, built with **LangGraph**, **FastAPI**, and **React**, using **real live flight-tracking and weather data**. Built as a portfolio project for the SAP iXp Agentic AI Solutions Engineering internship.
+An agentic AI system for airline Operations Control Centers, built with **LangGraph**, **FastAPI**, and **React**, using **real live flight-tracking and weather data**. 
 
 ## Demo 
 ![Demo](demo/agent_demo.png)
