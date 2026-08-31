@@ -64,4 +64,12 @@ class CrewReassignmentProposal(SQLModel, table=True):
     status: str = "pending"
     approved_by: str | None = None
     decided_at: datetime | None = None
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+class DailyOpsSummary(SQLModel, table=True):
+    id: str = Field(primary_key=True)
+    report_date: date
+    source_agent: str
+    hazard_type: str
+    count: int
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))

@@ -1,0 +1,18 @@
+services:
+  airflow:
+    image: apache/airflow:2.10.3
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: sqlite:////opt/airflow/airflow.db
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    volumes:
+      - ./dags:/opt/airflow/dags
+    ports:
+      - "8080:8080"
+    command: standalone
+    networks:
+      - default
+networks:
+  default:
+    external: true
+    name: aeroops-ai_default

@@ -1,23 +1,23 @@
-
 # AeroOps AI — Airline Operations Safety & Delay Intelligence
 
 An agentic AI system for airline Operations Control Centers, built with **LangGraph**, **FastAPI**, and **React**, using **real live flight-tracking and weather data**. 
 
-## Demo 
+## Demo
+
 ![Demo](demo/agent_demo.png)
 ![Demo](demo/flight_alert.png)
 
 ## The problem
 
-Airline Operations Controllers must track weather, aircraft maintenance status, and crew legal limits simultaneously — but in most real operations these live in separate systems, cross-referenced manually, under time pressure. AeroOps AI runs a team of specialized AI agents that watch these signals continuously and flag risk before it becomes a disruption, while treating safety-critical findings as strictly higher priority than efficiency/delay optimization.
+Airline Operations Controllers must track weather, aircraft maintenance status, and crew legal limits simultaneously, but in most real operations these live in separate systems, cross-referenced manually, under time pressure. AeroOps AI runs a team of specialized AI agents that watch these signals continuously and flag risk before it becomes a disruption, while treating safety-critical findings as strictly higher priority than efficiency/delay optimization.
 
 ## Why this architecture — the key decisions, and why
 
 **Why multi-agent orchestration (LangGraph), not a single LLM call or a simple agent loop.**
-Each domain (weather, maintenance, crew) requires different data sources, different rules, and different failure behavior. Modeling this as a graph, with explicit nodes, edges, and state, means the control flow is visible and testable, not buried inside one long prompt. It also gives native support for **conditional routing** and **human-in-the-loop pausing**, both needed for real, not decorative, reasons (see below).
+Each domain (weather, maintenance, crew) requires different data sources, different rules, and different failure behavior. Modeling this as a graph, with explicit nodes, edges, and state, means the control flow is visible and testable, not buried inside one long prompt. It also gives native support for conditional routing and human-in-the-loop pausing, both needed for real, not decorative, reasons (see below).
 
 **Why safety findings are structurally separated from delay-risk scoring, not blended into one score.**
-This is the single most important design decision in the project. Every agent output is tagged `severity_class: "safety"` or `"operational"`. Safety-tagged findings never enter the Delay Prediction Agent's fusion logic, and cases like an aircraft past its mandatory maintenance deadline are enforced as a **hard block at the LangGraph conditional-edge level**. The graph physically routes execution away from downstream scoring, rather than the system asking the LLM nicely to "please prioritize safety." This choice exists because a single blended risk score allows a severe safety issue to be visually and numerically averaged out by otherwise-good operational metrics, a real, documented failure pattern in aviation incident analysis where relevant safety information existed in a system but wasn't surfaced with appropriate priority. Full reasoning: `docs/adr/0007-safety-overrides-efficiency.md`.
+This is the single most important design decision in the project. Every agent output is tagged `severity_class: "safety"` or `"operational"`. Safety-tagged findings never enter the Delay Prediction Agent's fusion logic, and cases like an aircraft past its mandatory maintenance deadline are enforced as a hard block at the LangGraph conditional-edge level. The graph physically routes execution away from downstream scoring, rather than the system asking the LLM nicely to prioritize safety. This choice exists because a single blended risk score allows a severe safety issue to be visually and numerically averaged out by otherwise-good operational metrics, a real, documented failure pattern in aviation incident analysis where relevant safety information existed in a system but wasn't surfaced with appropriate priority. Full reasoning: `docs/adr/0007-safety-overrides-efficiency.md`.
 
 **Why real external data (OpenSky Network, NOAA Aviation Weather API) instead of mocked data.**
 A fully mocked demo proves the AI logic works against fabricated inputs, a weaker claim than proving it against live, occasionally messy, real-world data: real timeouts, real missing fields, real edge cases. Crew and maintenance data stay synthetic because no public airline dataset exists for them, but they're anchored to real identifiers (real aircraft ICAO24 addresses from OpenSky) so the system stays internally consistent rather than obviously fabricated.
@@ -30,22 +30,8 @@ The original design calls for 7 agents (Flight Scheduling, Crew Assignment, Weat
 
 ## Architecture
 
-```
-React + TypeScript (live radar map, copilot UI, crew approval screen)
-        |
-FastAPI backend (JWT auth, role-based access control)
-        |
-LangGraph multi-agent pipeline
-   |-- Weather Agent           -> real METAR/TAF (NOAA Aviation Weather API)
-   |-- Maintenance Agent       -> aircraft airworthiness checks
-   |-- Crew Assignment Agent   -> duty-hour limits, human-in-the-loop approval
-   `-- Delay Prediction Agent  -> fuses OPERATIONAL signals only (never safety)
-        |
-Background scheduler (APScheduler), proactive sweeps every 15 min,
-no manual triggering required
-        |
-PostgreSQL (SAP HANA Cloud planned, see Roadmap)
-```
+
+![AeroOps AI Architecture](docs/aeroops_architecture.png)
 
 Every architecture decision above is also documented formally as an ADR in `docs/adr/`.
 
@@ -61,12 +47,25 @@ Every architecture decision above is also documented formally as an ADR in `docs
 - **JWT auth + role-based access control**, enforced server-side on every state-changing endpoint.
 - **Audit trail**: safety findings written to an append-only `hazard_reports` table.
 - **Dockerized**: `docker compose up --build` runs the full stack with no local Python/Node setup required.
+- **Unit-tested core safety logic**: the maintenance overdue check, duty-hour breach check, and ADR-7 routing decision are covered by tests that mock external dependencies (LLM, database), isolating the deterministic safety logic from the AI-reasoning layer.
 
 ## What's not built yet (deliberate scope decision, not an oversight)
 
-Three of the seven originally-planned agents, **Flight Scheduling, Customer Support, Gate Management**, are not implemented. They would follow the exact same base-agent pattern already proven by the four built agents; the pattern was the hard part, and it's done. Also not yet implemented: SAP HANA Cloud (currently PostgreSQL locally, with a documented swap path), automated test coverage, and CI/CD. These are documented next steps, see `docs/` for the full 7-agent design and the reasoning behind this build order.
+Three of the seven originally-planned agents, **Flight Scheduling, Customer Support, Gate Management**, are not implemented. They would follow the exact same base-agent pattern already proven by the four built agents; the pattern was the hard part, and it's done. Also not yet implemented: SAP HANA Cloud (currently PostgreSQL locally, with a documented swap path) and CI/CD.
 
 **Known limitation**: the background crew-check sweep does not yet deduplicate proposals across multiple runs for the same crew member, documented as a next step rather than hidden.
+
+## Roadmap
+
+Next steps, in priority order, each extending the existing architecture rather than replacing it:
+
+1. ~~**Test-driven development**~~ — done. Unit tests for the safety-critical decision logic (maintenance overdue check, duty-hour breach, ADR-7 routing) that is deliberately implemented as plain code, not LLM reasoning, making it directly testable without mocking an LLM response.
+2. **Apache Airflow** — a daily batch DAG that aggregates `hazard_reports` into reporting summaries with anomaly detection, complementing (not replacing) the real-time APScheduler sweeps. APScheduler stays for short, repeated, real-time checks; Airflow is for dependency-ordered, retryable, monitorable batch pipelines.
+3. **Kubernetes** — manifests for backend, frontend, and PostgreSQL, deployable locally via minikube and cloud-ready for GKE.
+4. **Kafka (Redpanda locally)** — a producer streaming live aircraft positions and a consumer triggering checks on state changes, decoupling ingestion from processing.
+5. **GCP** — deployment to GKE with Cloud SQL, verified and documented.
+
+See `ROADMAP_ADDITIONS.md` for the exact folders and files each of these adds.
 
 ## Running it
 
@@ -88,14 +87,25 @@ cd frontend && npm install && npm run dev
 
 Visit `http://localhost:5173/login`.
 
+## Testing
+
+```bash
+cd backend && uv run pytest tests/ -v
+```
+
+Core safety-decision logic (maintenance overdue, duty-hour breach, ADR-7 routing) is unit-tested, with LLM calls and database access mocked so tests are fast and don't require external services.
+
 ## Tech stack
 
-Python, FastAPI, LangGraph, Google Gemini API, SQLModel, PostgreSQL (SAP HANA Cloud planned), React, TypeScript, Vite, React-Leaflet, Tailwind CSS, JWT/RBAC, APScheduler, Docker, structlog.
+Python, FastAPI, LangGraph, Google Gemini API, SQLModel, PostgreSQL (SAP HANA Cloud planned), React, TypeScript, Vite, React-Leaflet, Tailwind CSS, JWT/RBAC, APScheduler, Docker, structlog, pytest.
+
+**Planned**: Apache Airflow, Kafka, Kubernetes, GCP.
 
 ## Documentation
 
-- `docs/adr/`, Architecture Decision Records (7 decisions, including the safety-first design principle)
-- `docs/data-sources.md`, real vs. synthetic data, sources and licenses
+- `docs/adr/` — Architecture Decision Records (7 decisions, including the safety-first design principle)
+- `docs/data-sources.md` — real vs. synthetic data, sources and licenses
+- `ROADMAP_ADDITIONS.md` — exact folders/files for planned additions
 
 ---
 

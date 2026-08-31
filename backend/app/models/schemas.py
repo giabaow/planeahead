@@ -30,6 +30,7 @@ class AgentFinding(BaseModel):
     factors: dict[str, float | str] = Field(default_factory=dict)
     confidence: float = Field(ge=0.0, le=1.0, default=1.0)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    
     @model_validator(mode="after")
     def check_safety_has_hazard_type(self) -> "AgentFinding":
         if (
@@ -52,9 +53,9 @@ class UserOut(BaseModel):
 
 
 
-class AgentFinding(AgentFinding):  # noqa — shown separately for clarity, merge into class above in real file
-    @model_validator(mode="after")
-    def check_safety_has_hazard_type(self) -> "AgentFinding":
-        if self.severity_class == SeverityClass.SAFETY and self.hazard_type is None:
-            raise ValueError("safety findings must set hazard_type")
-        return self
+# class AgentFinding(AgentFinding):  # noqa — shown separately for clarity, merge into class above in real file
+#     @model_validator(mode="after")
+#     def check_safety_has_hazard_type(self) -> "AgentFinding":
+#         if self.severity_class == SeverityClass.SAFETY and self.hazard_type is None:
+#             raise ValueError("safety findings must set hazard_type")
+#         return self

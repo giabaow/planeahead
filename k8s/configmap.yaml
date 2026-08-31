@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: aeroops-config
+  namespace: aeroops
+data:
+  DATABASE_URL: "postgresql+psycopg://aeroops:aeroops@postgres:5432/aeroops"
+  LOG_LEVEL: "INFO"
+  ENVIRONMENT: "production"

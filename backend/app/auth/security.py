@@ -1,5 +1,5 @@
 # backend/app/auth/security.py
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from jose import jwt, JWTError
 from passlib.context import CryptContext
 from app.core.config import settings
@@ -16,7 +16,7 @@ def verify_password(plain: str, hashed: str) -> bool:
 
 
 def create_access_token(subject: str, role: str) -> str:
-    expire = datetime.utcnow() + timedelta(minutes=settings.jwt_expire_minutes)
+    expire = datetime.now(UTC) + timedelta(minutes=settings.jwt_expire_minutes)
     payload = {
         "sub": subject,
         "scope": role,  # XSUAA-shaped claim name, per ADR-5
