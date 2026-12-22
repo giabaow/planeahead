@@ -1,0 +1,137 @@
+# Test cases for eu261-v1. Each case is one passenger situation and the expected result.
+# Phase 1: the rights engine must pass all of them (pytest loads this file).
+# distance_km is given directly so the tests don't depend on an airport database.
+# cause: weather | atc | technical | own_staff_strike | unknown ...  -> "likely"/"unlikely" wording, never a promise.
+
+cases:
+  - id: T01  # basic short flight, long delay
+    route: FRA-LHR, Lufthansa
+    distance_km: 650
+    intra_eu: false
+    departure_country: DE
+    arrival_delay_min: 200
+    cause: unknown
+    expect: {covered: true, compensation_eur: 250, eligibility: likely, rule: [SCOPE-1, COMP-250, DELAY-1]}
+
+  - id: T02  # just under the threshold
+    distance_km: 650
+    departure_country: DE
+    arrival_delay_min: 179
+    expect: {covered: true, compensation_eur: 0, rule: [DELAY-1]}
+
+  - id: T03  # exactly 3 h00 counts under v1 ("3 hours or more"); would NOT count under v2
+    distance_km: 650
+    departure_country: DE
+    arrival_delay_min: 180
+    scheduled_departure: "2026-12-23"
+    expect: {covered: true, compensation_eur: 250, rule: [DELAY-1]}
+
+  - id: T04  # intra-EU over 1500 km -> 400 even if very long
+    route: BER-ALC, Ryanair
+    distance_km: 1850
+    intra_eu: true
+    departure_country: DE
+    arrival_delay_min: 240
+    expect: {covered: true, compensation_eur: 400, rule: [COMP-400]}
+
+  - id: T05  # exactly 1500 km -> 250 ("1500 km or less")
+    distance_km: 1500
+    intra_eu: true
+    departure_country: DE
+    arrival_delay_min: 200
+    expect: {covered: true, compensation_eur: 250, rule: [COMP-250]}
+
+  - id: T06  # long haul, delay 3-4 h -> 50% reduction possible
+    route: FRA-JFK
+    distance_km: 6200
+    intra_eu: false
+    departure_country: DE
+    arrival_delay_min: 210
+    expect: {covered: true, compensation_eur: 300, compensation_max_eur: 600, rule: [COMP-600, DELAY-4]}
+
+  - id: T07  # long haul, over 4 h -> full 600
+    distance_km: 6200
+    intra_eu: false
+    departure_country: DE
+    arrival_delay_min: 260
+    expect: {covered: true, compensation_eur: 600, rule: [COMP-600]}
+
+  - id: T08  # inbound to EU on non-EU airline -> not covered
+    route: JFK-FRA on a US airline
+    distance_km: 6200
+    departure_country: US
+    arrival_country: DE
+    operating_carrier_eu: false
+    arrival_delay_min: 300
+    expect: {covered: false, compensation_eur: 0, rule: [SCOPE-2]}
+
+  - id: T09  # inbound to EU on EU airline -> covered
+    route: JFK-FRA on Lufthansa
+    distance_km: 6200
+    departure_country: US
+    arrival_country: DE
+    operating_carrier_eu: true
+    arrival_delay_min: 300
+    expect: {covered: true, compensation_eur: 600, rule: [SCOPE-2, COMP-600]}
+
+  - id: T10  # weather -> unlikely to get compensation, but care still owed
+    distance_km: 650
+    departure_country: DE
+    departure_delay_min: 190
+    arrival_delay_min: 190
+    cause: weather
+    expect: {covered: true, compensation_eur: 250, eligibility: unlikely, care: [meals], rule: [CARE-1, CARE-6]}
+
+  - id: T11  # technical fault -> still likely eligible
+    distance_km: 1100
+    departure_country: DE
+    arrival_delay_min: 220
+    cause: technical
+    expect: {covered: true, compensation_eur: 250, eligibility: likely}
+
+  - id: T12  # airline's own staff strike -> still likely eligible
+    distance_km: 1100
+    departure_country: DE
+    arrival_delay_min: 220
+    cause: own_staff_strike
+    expect: {covered: true, compensation_eur: 250, eligibility: likely}
+
+  - id: T13  # connection: first leg short delay, missed connection, 4 h late at final destination
+    route: BER-FRA-LIS, one booking
+    distance_km: 2300   # BER->LIS great-circle, not sum of legs
+    intra_eu: true
+    departure_country: DE
+    arrival_delay_min: 245   # at final destination
+    expect: {covered: true, compensation_eur: 400, rule: [DELAY-3, COMP-400]}
+
+  - id: T14  # cancellation told 10 days ahead, rerouting arrives 3 h later -> no compensation
+    distance_km: 650
+    departure_country: DE
+    cancelled: true
+    notice_days: 10
+    reroute_departs_earlier_min: 60
+    reroute_arrives_later_min: 180
+    expect: {covered: true, compensation_eur: 0, rule: [CANC-2]}
+
+  - id: T15  # cancellation told 3 days ahead, rerouting arrives 3 h later -> compensation
+    distance_km: 650
+    departure_country: DE
+    cancelled: true
+    notice_days: 3
+    reroute_departs_earlier_min: 0
+    reroute_arrives_later_min: 180
+    expect: {covered: true, compensation_eur: 250, rule: [CANC-3]}
+
+  - id: T16  # departure delayed 5 h -> refund right
+    distance_km: 650
+    departure_country: DE
+    departure_delay_min: 300
+    arrival_delay_min: 300
+    expect: {covered: true, compensation_eur: 250, care: [meals, refund_option], rule: [CARE-1, CARE-5]}
+
+  - id: T17  # flight after 2027-10-23 -> v1 must refuse and hand over to v2
+    distance_km: 650
+    departure_country: DE
+    arrival_delay_min: 200
+    scheduled_departure: "2027-11-01"
+    expect: {error: use_rule_version_eu261-v2}

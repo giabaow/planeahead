@@ -1,0 +1,14 @@
+# EU261 rule table, version 2: Regulation (EC) No 261/2004 as amended by Regulation (EU) 2026/2202.
+# Applies to flights with a scheduled departure ON OR AFTER 2027-10-23.
+# NOT READY: fill this in from the official text before October 2027. Known so far (all "verify"):
+version: eu261-v2
+applies_to_scheduled_departure_from: "2027-10-23"
+status: todo
+known_changes_to_verify:
+  - delay threshold becomes arrival delay EXCEEDING 3 hours (exactly 3 h00 would no longer qualify) - Art. 6(4) amended text
+  - compensation amounts EUR 250 / 400 / 600 reported as unchanged
+  - airlines must systematically inform passengers of compensation and assistance rights
+  - missed connections: operating carrier of the delayed leg responsible for delay at final destination
+  - claim deadline: some secondary sources mention 9 months - not confirmed
+  - extraordinary circumstances: no confirmed new list found yet
+official_text: https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX%3A32026R2202

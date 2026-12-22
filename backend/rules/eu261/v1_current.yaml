@@ -1,0 +1,101 @@
+# EU261 rule table, version 1: Regulation (EC) No 261/2004 as interpreted by the CJEU.
+# Applies to flights with a scheduled departure BEFORE 2027-10-23.
+# From 2027-10-23 the amended text (Regulation (EU) 2026/2202) applies: see v2_2027_TODO.yaml.
+# Every rule cites its source. "verify" marks items a human must check against EUR-Lex/curia before launch.
+
+version: eu261-v1
+applies_to_scheduled_departure_before: "2027-10-23"
+status: draft  # change to "verified" only after a human checks every source
+
+scope:  # Art. 3(1); covered countries = EU 27 + Iceland, Norway, Switzerland (EEA/bilateral agreements)
+  covered_countries: [AT, BE, BG, HR, CY, CZ, DK, EE, FI, FR, DE, GR, HU, IE, IT, LV, LT, LU, MT, NL, PL, PT, RO, SK, SI, ES, SE, IS, NO, CH]
+  rules:
+    - id: SCOPE-1
+      if: departure airport in covered country
+      then: covered, any airline
+      source: Art. 3(1)(a)
+    - id: SCOPE-2
+      if: departure outside covered countries AND arrival in covered country AND operating airline is an EU/EEA/CH carrier
+      then: covered, unless the passenger already received benefits/compensation under that country's law
+      source: Art. 3(1)(b)
+    - id: SCOPE-3
+      if: single booking with connections starting in a covered country
+      then: the whole journey is covered, including legs outside the EU
+      source: CJEU C-537/17 Wegener
+    - id: SCOPE-4
+      if: departure from the UK on a non-EU carrier
+      then: NOT covered by EU261 (UK261 applies; out of scope for MVP)
+      source: Withdrawal Agreement / UK SI 2019/278 (verify)
+    - id: SCOPE-5
+      if: free or non-public-fare ticket (e.g. staff ticket); frequent-flyer tickets ARE covered
+      then: not covered
+      source: Art. 3(3)
+
+compensation:  # Art. 7(1); distance = great-circle, first departure to final destination (Art. 7(4); C-559/16 Bossen)
+  bands:
+    - id: COMP-250
+      max_km: 1500         # "1500 km or less"
+      amount_eur: 250
+    - id: COMP-400
+      min_km_exclusive: 1500
+      condition: intra-EU flight of any length over 1500 km, OR any other flight up to and including 3500 km
+      amount_eur: 400
+    - id: COMP-600
+      min_km_exclusive: 3500
+      condition: not intra-EU
+      amount_eur: 600
+  source: Art. 7(1)
+
+delay:
+  - id: DELAY-1
+    rule: arrival delay of 3 hours or more at the final destination gives the same compensation as a cancellation
+    source: CJEU C-402/07 & C-432/07 Sturgeon; confirmed C-581/10 & C-629/10 Nelson
+  - id: DELAY-2
+    rule: arrival time = moment at least one aircraft door opens and passengers may leave (not touchdown, not gate arrival)
+    source: CJEU C-452/13 Germanwings
+  - id: DELAY-3
+    rule: for connecting flights on one booking, compare scheduled vs actual arrival at the FINAL destination
+    source: CJEU C-11/11 Folkerts
+  - id: DELAY-4
+    rule: flights over 3500 km delayed between 3 and 4 hours may be reduced by 50% (EUR 300)
+    source: Art. 7(2)(c) applied by analogy in Sturgeon, para. 63 (verify wording)
+
+cancellation:  # Art. 5(1)(c)
+  - id: CANC-1
+    rule: compensation due unless the passenger was told at least 14 days before departure
+    source: Art. 5(1)(c)(i)
+  - id: CANC-2
+    rule: told 7 to 14 days before - no compensation if rerouting departs no more than 2 h earlier and arrives less than 4 h later than scheduled
+    source: Art. 5(1)(c)(ii)
+  - id: CANC-3
+    rule: told less than 7 days before - no compensation if rerouting departs no more than 1 h earlier and arrives less than 2 h later
+    source: Art. 5(1)(c)(iii)
+
+extraordinary_circumstances:  # Art. 5(3) + recital 14; the airline must prove it. The app can never be sure, so it shows "likely"/"unlikely".
+  usually_exempt:  # airline does NOT owe compensation
+    - {item: severe weather, source: recital 14}
+    - {item: air traffic control restrictions or ATC strikes, source: recital 14; C-28/20 para. on external strikes (verify)}
+    - {item: security risks, political instability, source: recital 14}
+    - {item: bird strike, source: C-315/15 Pešková}
+    - {item: hidden manufacturing defect revealed by manufacturer/authority, source: C-549/07 Wallentin-Hermann}
+    - {item: fuel shortage at the airport (airport's responsibility), source: C-308/21 KU v SATA}
+    - {item: knock-on delay from an extraordinary circumstance on an earlier flight of the same aircraft, if directly caused, source: C-74/19 LE v TAP}
+  usually_not_exempt:  # airline DOES owe compensation
+    - {item: technical problems from normal operation and maintenance, source: C-549/07 Wallentin-Hermann; C-257/14 van der Lans}
+    - {item: strike by the airline's own staff, source: C-28/20 Airhelp v SAS}
+    - {item: wildcat strike/mass sick leave by own staff after restructuring news, source: C-195/17 Krüsemann}
+    - {item: crew shortage, rotations, late previous flight for operational reasons, source: general principle (verify)}
+
+assistance:  # Art. 6 + Art. 9 (care), Art. 8 (refund/rerouting); based on DEPARTURE delay
+  - {id: CARE-1, rule: meals and refreshments when departure is delayed 2 h or more, applies_to: flights up to 1500 km, source: Art. 6(1)(a)}
+  - {id: CARE-2, rule: same when delayed 3 h or more, applies_to: intra-EU over 1500 km and other flights 1500-3500 km, source: Art. 6(1)(b)}
+  - {id: CARE-3, rule: same when delayed 4 h or more, applies_to: all other flights, source: Art. 6(1)(c)}
+  - {id: CARE-4, rule: hotel and transport when the new departure is at least the day after the scheduled one, source: Art. 6(1)(ii)}
+  - {id: CARE-5, rule: right to a refund instead of travelling when departure is delayed 5 h or more, source: Art. 6(1)(iii)}
+  - {id: CARE-6, rule: care is owed EVEN in extraordinary circumstances, source: C-12/11 McDonagh}
+
+claims:
+  - id: CLAIM-1
+    rule: claim deadline is set by national law of the court's country (varies roughly 1-6 years)
+    source: CJEU C-139/11 Cuadrench Moré
+    note: do not show a single deadline; show "depends on country" until per-country data is verified
