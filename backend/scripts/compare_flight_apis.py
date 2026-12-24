@@ -268,6 +268,9 @@ def report(args) -> None:
     if not SUMMARY.exists():
         sys.exit(f"No summary yet: run 'fetch' first ({SUMMARY}).")
     rows = list(csv.DictReader(SUMMARY.open()))
+    if args.date:
+        rows = [r for r in rows if r["date"] == args.date]
+        print(f"Flights dated {args.date} only ({len(rows)} rows)")
     by_provider: dict[str, list[dict]] = {}
     for r in rows:
         by_provider.setdefault(r["provider"], []).append(r)
@@ -295,6 +298,11 @@ def report(args) -> None:
         print(f"incoming flight found:    {len(with_incoming)} ({len(with_incoming) * 100 // n}%)")
         print(f"gate present:             {len(with_gate)} ({len(with_gate) * 100 // n}%)")
         print(f"calls used:               {calls}")
+        for label in sorted({r["label"] for r in prs}):
+            lr = [r for r in prs if r["label"] == label]
+            reg = sum(1 for r in lr if r["registration"])
+            inc = sum(1 for r in lr if r["incoming_found"] == "yes")
+            print(f"  at {label:<8} registration {reg}/{len(lr)}, incoming found {inc}/{len(lr)}")
         if errors:
             errors.sort()
             print(f"estimate error at {args.estimate_label} vs actual (minutes): "
@@ -315,6 +323,7 @@ def main() -> None:
     r = sub.add_parser("report", help="summarize coverage, incoming-aircraft rate, accuracy and calls")
     r.add_argument("--estimate-label", default="t-30m")
     r.add_argument("--actual-label", default="after")
+    r.add_argument("--date", help="only flights on this date, YYYY-MM-DD")
     r.set_defaults(func=report)
     args = ap.parse_args()
     args.func(args)

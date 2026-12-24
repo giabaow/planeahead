@@ -9,8 +9,10 @@ Idea: a flight can't leave before its plane has arrived and been turned around.
 The result is a range (low / central / high) with a confidence level, never a
 single promise (D15). Code computes the numbers; the AI only explains them.
 
-All numbers live in DelayParams. They are STARTING VALUES to be replaced with
-values measured from the Phase 0 sample data (see doc section 8, item 2).
+All numbers live in DelayParams (decided in Phase 0, doc section 8, item 2).
+The Phase 0 backtest showed this rule catches delays caused by a late incoming
+plane but misses most others (ATC, de-icing, boarding), so it is shown as an
+"incoming plane" warning, never as an on-time promise.
 """
 
 from __future__ import annotations
@@ -34,16 +36,17 @@ class AircraftSize(str, Enum):
 
 @dataclass(frozen=True)
 class DelayParams:
-    version: str = "delay-v1-draft"
-    # Minimum turnaround (minutes) by aircraft size. TO MEASURE in Phase 0.
+    version: str = "delay-v1-2026-12-24"
+    # Minimum turnaround (minutes) by aircraft size. Chosen 24 Dec 2026 from a backtest on
+    # 34 real flights (scripts/backtest_delay_v1.py); re-check after a normal week of data.
     min_turnaround_min: dict[AircraftSize, int] = field(default_factory=lambda: {
-        AircraftSize.REGIONAL: 30,
-        AircraftSize.NARROW: 35,
+        AircraftSize.REGIONAL: 40,
+        AircraftSize.NARROW: 45,
         AircraftSize.WIDE: 75,
     })
-    # Low-cost airlines plan tighter turnarounds (often ~25 min for a 737/A320).
-    low_cost_narrow_turnaround_min: int = 25
-    # Range half-width (minutes) around the central estimate, by confidence. TO MEASURE.
+    # Low-cost airlines plan tighter turnarounds.
+    low_cost_narrow_turnaround_min: int = 35
+    # Range half-width (minutes) around the central estimate, by confidence.
     range_half_width_min: dict[Confidence, int] = field(default_factory=lambda: {
         Confidence.HIGH: 10,
         Confidence.MEDIUM: 20,

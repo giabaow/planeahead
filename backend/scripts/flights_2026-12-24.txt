@@ -1,0 +1,21 @@
+# Picked from AeroDataBox departure boards, 2026-12-24 15:00-16:30 local time
+# EDDB
+W43976 2026-12-24  # 15:00 to RMO, low-cost
+U27174 2026-12-24  # 15:05 to BCN, low-cost
+LX967 2026-12-24  # 15:05 to ZRH, traditional
+U24634 2026-12-24  # 15:10 to CDG, low-cost
+OS230 2026-12-24  # 15:10 to VIE, traditional
+W43796 2026-12-24  # 15:15 to SCV, low-cost
+SK1676 2026-12-24  # 15:35 to CPH, traditional
+W45148 2026-12-24  # 16:10 to TIA, low-cost
+# EDDF
+LH1192 2026-12-24  # 15:00 to ZRH, traditional
+AF1219 2026-12-24  # 15:05 to CDG, traditional
+SK676 2026-12-24  # 15:15 to CPH, traditional
+LH980 2026-12-24  # 15:25 to DUB, traditional
+LH192 2026-12-24  # 15:45 to BER, traditional
+LH336 2026-12-24  # 15:50 to NAP, traditional
+LH914 2026-12-24  # 16:10 to LHR, traditional
+OS212 2026-12-24  # 16:15 to VIE, traditional
+LH1338 2026-12-24  # 16:15 to BUD, traditional
+LH1220 2026-12-24  # 16:25 to GVA, traditional

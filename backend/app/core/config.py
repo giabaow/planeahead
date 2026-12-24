@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     aviationstack_api_key: str | None = None
     aviationstack_base_url: str = "https://api.aviationstack.com/v1"
 
+    # Telegram bot (@PlaneAheadBot), token from @BotFather
+    telegram_bot_token: str | None = None
+
     # LLM
     #anthropic_api_key: str | None = None
     #llm_model: str = "claude-sonnet-4-6"
