@@ -1,0 +1,198 @@
+"""PlaneAhead bot: AeroDataBox parsing, check schedule, alert decisions, and an end-to-end
+run with fake Telegram + fake AeroDataBox (no network)."""
+
+import asyncio
+from datetime import UTC, date, datetime, timedelta
+
+import pytest
+from sqlalchemy.pool import StaticPool
+from sqlmodel import create_engine
+
+from app.bot import main as botmain
+from app.bot import store, tracker
+from app.predict.delay_v1 import DelayEstimate, Confidence
+from app.services.aerodatabox import parse_flight, pick_incoming
+
+DATE = "2026-12-28"
+
+
+def leg(number, dep_icao, dep_iata, arr_icao, arr_iata, dep_utc, dep_local, arr_utc,
+        status="Expected", reg="D-AINF", model="Airbus A320", revised_arr=None):
+    a = {"airport": {"icao": arr_icao, "iata": arr_iata, "name": arr_iata},
+         "scheduledTime": {"utc": arr_utc, "local": arr_utc}}
+    if revised_arr:
+        a["revisedTime"] = {"utc": revised_arr, "local": revised_arr}
+    return {
+        "number": number, "status": status, "airline": {"iata": number[:2]},
+        "aircraft": {"reg": reg, "model": model},
+        "departure": {"airport": {"icao": dep_icao, "iata": dep_iata},
+                      "scheduledTime": {"utc": dep_utc, "local": dep_local}, "gate": "A12"},
+        "arrival": a,
+    }
+
+
+OUR = leg("LH 192", "EDDF", "FRA", "EDDB", "BER", "2026-12-28 14:45Z", "2026-12-28 15:45+01:00",
+          "2026-12-28 15:55Z")
+INCOMING_LATE = leg("LH 191", "EDDB", "BER", "EDDF", "FRA", "2026-12-28 12:30Z", "2026-12-28 13:30+01:00",
+                    "2026-12-28 13:40Z", status="EnRoute", revised_arr="2026-12-28 14:25Z")
+EARLIER_LEG = leg("LH 100", "EDDM", "MUC", "EDDF", "FRA", "2026-12-28 07:00Z", "2026-12-28 08:00+01:00",
+                  "2026-12-28 08:00Z", status="Arrived")
+
+
+# ---------- parsing ----------
+
+def test_parse_flight_reads_times_route_and_aircraft():
+    info = parse_flight([OUR], DATE)
+    assert info.number == "LH192"
+    assert (info.origin_iata, info.destination_iata, info.gate) == ("FRA", "BER", "A12")
+    assert info.sched_dep == datetime(2026, 12, 28, 14, 45, tzinfo=UTC)
+    assert info.sched_dep_local.strftime("%H:%M") == "15:45"
+    assert info.registration == "D-AINF"
+
+
+def test_parse_flight_empty_response_is_none():
+    assert parse_flight([], DATE) is None
+
+
+def test_pick_incoming_takes_last_arrival_before_departure():
+    info = parse_flight([OUR], DATE)
+    inc = pick_incoming([EARLIER_LEG, INCOMING_LATE, OUR], "EDDF", info.sched_dep)
+    assert inc.number == "LH191"
+    assert inc.from_airport == "BER"
+    assert inc.airborne is True
+    assert inc.eta == datetime(2026, 12, 28, 14, 25, tzinfo=UTC)  # revised, not scheduled
+
+
+# ---------- schedule and decisions ----------
+
+DEP = datetime(2026, 12, 28, 14, 45, tzinfo=UTC)
+
+
+def test_not_checked_more_than_4h_before():
+    assert not tracker.is_due(DEP - timedelta(hours=5), DEP, None, None)
+
+
+def test_checked_every_45_min_then_15_min():
+    now = DEP - timedelta(hours=3)
+    assert tracker.is_due(now, DEP, None, None)
+    assert not tracker.is_due(now, DEP, now - timedelta(minutes=30), None)
+    assert tracker.is_due(now, DEP, now - timedelta(minutes=45), None)
+    late = DEP - timedelta(minutes=30)
+    assert tracker.is_due(late, DEP, late - timedelta(minutes=15), None)
+
+
+def test_stops_after_departure_window():
+    assert tracker.should_stop(DEP + timedelta(minutes=31), DEP, False, 0)
+    assert not tracker.should_stop(DEP + timedelta(minutes=31), DEP, False, 40)  # delayed: keep going
+
+
+def est(delay):
+    return DelayEstimate(delay, max(0, delay - 10), delay + 10, Confidence.HIGH, [], "t")
+
+
+@pytest.mark.parametrize("delay,notified,expected", [
+    (5, None, "none"),
+    (20, None, "delay"),
+    (25, 20, "none"),            # small change: stay quiet
+    (40, 20, "delay_changed"),
+    (5, 20, "back_on_track"),
+])
+def test_decide(delay, notified, expected):
+    assert tracker.decide(est(delay), False, notified, False).kind == expected
+
+
+def test_cancelled_is_announced_once():
+    assert tracker.decide(None, True, None, False).kind == "cancelled"
+    assert tracker.decide(None, True, None, True).kind == "none"
+
+
+def test_parse_track():
+    today = date(2026, 12, 24)
+    assert botmain.parse_track(["lh 192"], today) == botmain.parse_track(["LH192", "today"], today)
+    assert botmain.parse_track(["FR1234", "tomorrow"], today) == ("FR1234", date(2026, 12, 25))
+    assert botmain.parse_track(["FR1234", "2027-03-01"], today) == botmain.M.TOO_FAR
+    assert botmain.parse_track(["hello"], today) == botmain.M.USAGE_TRACK
+    assert botmain.parse_track([], today) == botmain.M.USAGE_TRACK
+
+
+# ---------- end to end ----------
+
+class FakeTelegram:
+    def __init__(self):
+        self.sent: list[tuple[int, str]] = []
+
+    async def send(self, chat_id, text):
+        self.sent.append((chat_id, text))
+
+
+class FakeADB:
+    def __init__(self, legs_by_path):
+        self.legs_by_path, self.calls = legs_by_path, 0
+
+    async def get_flight(self, number, d, with_incoming=True):
+        from app.services.aerodatabox import AeroDataBox
+        real = AeroDataBox.__new__(AeroDataBox)
+        real.calls = 0
+
+        async def fake_get(path):
+            self.calls += 1
+            return self.legs_by_path.get(path, [])
+        real._get = fake_get
+        return await AeroDataBox.get_flight(real, number, d, with_incoming)
+
+
+@pytest.fixture
+def bot(monkeypatch):
+    monkeypatch.setattr(store, "engine", create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool))
+    store.init()
+    adb = FakeADB({
+        f"/flights/number/LH192/{DATE}": [OUR],
+        f"/flights/reg/D-AINF/{DATE}": [EARLIER_LEG, INCOMING_LATE, OUR],
+    })
+    return botmain.Bot(FakeTelegram(), adb)
+
+
+def msg(text, chat=42):
+    return {"chat": {"id": chat}, "text": text}
+
+
+def test_track_then_warn_once_when_incoming_plane_is_late(bot):
+    run = asyncio.run
+    run(bot.handle(msg(f"/track LH192 {DATE}")))
+    assert "Tracking LH192 FRA → BER" in bot.tg.sent[-1][1]
+    assert "15:45" in bot.tg.sent[-1][1]
+
+    # 5 h before: too early, nothing happens
+    run(bot.check_due(DEP - timedelta(hours=5)))
+    assert len(bot.tg.sent) == 1
+
+    # 2 h before: incoming lands 14:25Z + 45 min turnaround -> ready 15:10Z = 25 min late
+    run(bot.check_due(DEP - timedelta(hours=2)))
+    alert = bot.tg.sent[-1][1]
+    assert alert.startswith("⚠️ Heads-up: LH192 FRA → BER will probably leave 15–35 min late")
+    assert "around 16:10 instead of 15:45" in alert
+    assert "LH191" in alert and "from BER" in alert and "15:25" in alert
+
+    # next check, same situation: no repeat message
+    run(bot.check_due(DEP - timedelta(hours=1)))
+    assert len(bot.tg.sent) == 2
+
+    run(bot.handle(msg("/myflights")))
+    assert "probably ~25 min late" in bot.tg.sent[-1][1]
+
+
+def test_unknown_flight_and_stop(bot):
+    asyncio.run(bot.handle(msg(f"/track XX999 {DATE}")))
+    assert "couldn't find XX999" in bot.tg.sent[-1][1]
+    asyncio.run(bot.handle(msg(f"/track LH192 {DATE}")))
+    asyncio.run(bot.handle(msg("/stop LH192")))
+    assert "stopped tracking LH192" in bot.tg.sent[-1][1]
+    asyncio.run(bot.handle(msg("/myflights")))
+    assert "not tracking any flights" in bot.tg.sent[-1][1]
+
+
+def test_flights_are_private_per_chat(bot):
+    asyncio.run(bot.handle(msg(f"/track LH192 {DATE}", chat=1)))
+    asyncio.run(bot.handle(msg("/myflights", chat=2)))
+    assert "not tracking any flights" in bot.tg.sent[-1][1]

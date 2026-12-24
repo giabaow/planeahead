@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     # Telegram bot (@PlaneAheadBot), token from @BotFather
     telegram_bot_token: str | None = None
 
+    # PlaneAhead bot storage: SQLite locally, Neon Postgres later
+    planeahead_database_url: str = "sqlite:///./planeahead_dev.db"
+
     # LLM
     #anthropic_api_key: str | None = None
     #llm_model: str = "claude-sonnet-4-6"

@@ -1,0 +1,57 @@
+"""Storage for tracked flights (Phase 1 slice 1).
+
+Uses its own database URL (PLANEAHEAD_DATABASE_URL) so the bot runs locally with
+SQLite and later on Neon Postgres, without touching the old AeroOps tables.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+from sqlmodel import Field, Session, SQLModel, create_engine, select
+
+from app.core.config import settings
+
+
+class TrackedFlight(SQLModel, table=True):
+    __tablename__ = "pa_tracked_flight"
+
+    id: int | None = Field(default=None, primary_key=True)
+    chat_id: int = Field(index=True)
+    flight_number: str
+    flight_date: str                        # local departure date, YYYY-MM-DD
+    route: str = ""                         # e.g. "FRA → BER"
+    sched_dep_utc: datetime
+    sched_dep_local: str = ""               # "15:45" at the departure airport
+    active: bool = Field(default=True, index=True)
+    last_checked_at: datetime | None = None
+    last_delay_min: int | None = None
+    notified_delay_min: int | None = None   # delay we last warned about (None = no warning sent)
+    notified_cancelled: bool = False
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+engine = create_engine(settings.planeahead_database_url)
+
+
+def init() -> None:
+    SQLModel.metadata.create_all(engine, tables=[TrackedFlight.__table__])
+
+
+def session() -> Session:
+    return Session(engine, expire_on_commit=False)
+
+
+def as_utc(dt: datetime) -> datetime:
+    """SQLite drops tzinfo; everything we store is UTC."""
+    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
+
+
+def active_for_chat(s: Session, chat_id: int) -> list[TrackedFlight]:
+    return list(s.exec(select(TrackedFlight).where(
+        TrackedFlight.chat_id == chat_id, TrackedFlight.active == True  # noqa: E712
+    ).order_by(TrackedFlight.sched_dep_utc)))
+
+
+def all_active(s: Session) -> list[TrackedFlight]:
+    return list(s.exec(select(TrackedFlight).where(TrackedFlight.active == True)))  # noqa: E712

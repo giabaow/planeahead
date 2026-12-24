@@ -30,3 +30,6 @@ k8s/secret.yaml
 
 # Raw API responses from Phase 0 tests (provider terms may not allow redistribution)
 backend/sample_data/
+
+# Local PlaneAhead bot database
+backend/*.db
