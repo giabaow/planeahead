@@ -1,0 +1,7 @@
+# One flight per line: FLIGHT_NUMBER LOCAL_DEPARTURE_DATE (date at the departure airport)
+# Copy this file to flights.txt and replace the examples with ~20 real flights
+# departing in the next 1-2 days from 2-3 EU airports. Mix low-cost and
+# traditional airlines, and include short-haul flights flown several times a day.
+#
+# FR1234 2026-12-18
+# LH400 2026-12-18
