@@ -18,7 +18,9 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from app.ai.gemini import Gemini
 from app.bot import messages as M
+from app.bot.assistant import Assistant
 from app.bot import store, tracker
 from app.bot.telegram import Telegram
 from app.core.config import settings
@@ -77,8 +79,9 @@ def parse_track(args: list[str], today: date) -> tuple[str, date] | str:
 
 
 class Bot:
-    def __init__(self, tg: Telegram, adb: AeroDataBox):
+    def __init__(self, tg: Telegram, adb: AeroDataBox, ai: Gemini | None = None):
         self.tg, self.adb = tg, adb
+        self.assistant = Assistant(self, ai) if ai else None
         self.lookups: dict[tuple[int, date], int] = {}
 
     async def _lookup_allowed(self, chat_id: int) -> bool:
@@ -93,9 +96,22 @@ class Bot:
 
     async def handle(self, msg: dict) -> None:
         chat_id = msg["chat"]["id"]
-        text = (msg.get("text") or "").strip()
+        text = (msg.get("text") or msg.get("caption") or "").strip()
+        image = self._image_of(msg)
+        if image and self.assistant:
+            try:
+                data = await self.tg.download_file(image[0])
+            except Exception as e:
+                log.warning("could not download image: %s", safe_error(e))
+                await self.tg.send(chat_id, M.NOTHING_IN_IMAGE)
+                return
+            await self.assistant.on_photo(chat_id, data, image[1], local_today())
+            return
         if not text.startswith("/"):
-            await self.tg.send(chat_id, M.WELCOME)
+            if self.assistant and text:
+                await self.assistant.on_text(chat_id, text, local_today())
+            else:
+                await self.tg.send(chat_id, M.WELCOME)
             return
         cmd, *args = text.split()
         cmd = cmd.split("@")[0].lower()  # "/track@PlaneAheadBot" in groups
@@ -113,6 +129,16 @@ class Bot:
             await self.stop(chat_id, args)
         else:
             await self.tg.send(chat_id, M.WELCOME)
+
+    @staticmethod
+    def _image_of(msg: dict) -> tuple[str, str] | None:
+        """(file_id, mime) of a photo or image document in the message, if any."""
+        if msg.get("photo"):
+            return msg["photo"][-1]["file_id"], "image/jpeg"  # last = largest size
+        doc = msg.get("document") or {}
+        if str(doc.get("mime_type", "")).startswith("image/"):
+            return doc["file_id"], doc["mime_type"]
+        return None
 
     async def track(self, chat_id: int, args: list[str]) -> None:
         parsed = parse_track(args, local_today())
@@ -316,8 +342,10 @@ async def run() -> None:
     if not settings.telegram_bot_token or not settings.aerodatabox_api_key:
         raise SystemExit("Set TELEGRAM_BOT_TOKEN and AERODATABOX_API_KEY in backend/.env")
     store.init()
+    ai = Gemini(settings.google_api_key, settings.llm_model) if settings.google_api_key else None
     bot = Bot(Telegram(settings.telegram_bot_token),
-              AeroDataBox(settings.aerodatabox_api_key, settings.aerodatabox_host))
+              AeroDataBox(settings.aerodatabox_api_key, settings.aerodatabox_host), ai)
+    log.info("AI assistant: %s", f"on ({settings.llm_model})" if ai else "off (no GOOGLE_API_KEY)")
     log.info("PlaneAhead bot running (database: %s)", store.engine.url.render_as_string(hide_password=True).split("@")[-1].split("?")[0])
     await asyncio.gather(bot.command_loop(), bot.check_loop())
 

@@ -15,8 +15,10 @@ WELCOME = (
     "Hi! I'm PlaneAhead ✈️\n\n"
     "I watch your flight and the plane that flies in before it, and warn you early "
     "if it looks like you'll leave late.\n\n"
-    "Try: /track LH192 2026-12-28\n"
-    "(you can also write 'today' or 'tomorrow' instead of the date)\n\n"
+    "Just tell me about your flight, for example:\n"
+    "\"Will my Ryanair from Berlin to Barcelona tomorrow morning be late?\"\n"
+    "or send a screenshot of your booking.\n\n"
+    "Or use commands: /track LH192 tomorrow\n"
     "/myflights - flights you're tracking\n"
     "/stop LH192 - stop tracking a flight\n"
     "/rights LH192 - what you could be owed for a long delay\n"
@@ -34,7 +36,10 @@ HELP = (
     "4. I only message you when something changes.\n\n"
     "What I can't see yet: air traffic control slots, weather, de-icing and boarding "
     "problems. So 'no delay signs' is not a promise that you'll leave on time.\n\n"
-    "Tip: I work best for flights departing in Europe."
+    "Tip: I work best for flights departing in Europe.\n\n"
+    "Privacy: free-text messages and booking screenshots are read by Google Gemini only to find "
+    "flight details. I don't store them, and names, booking references and prices are ignored. "
+    "Commands like /track don't use AI."
 )
 
 RIGHTS = (
@@ -218,3 +223,57 @@ def demo_outcome(predicted: int) -> str:
         "It still landed in Barcelona on time (17:35, schedule 17:45), so no compensation was due. "
         "Try /rights after tracking a flight, or /track your own flight."
     )
+
+
+# ---------- AI conversation ----------
+
+AI_EXAMPLES = (
+    "You can just write to me, for example:\n"
+    "• \"Will my Ryanair from Berlin to Barcelona tomorrow morning be late?\"\n"
+    "• \"Track LH192 on Monday\"\n"
+    "• or send a screenshot of your booking."
+)
+AI_DOWN = "I can't read free text right now. Commands still work: /track LH192 tomorrow"
+AI_LIMIT = "That's a lot of questions today. Commands still work: /track LH192 tomorrow"
+NEED_ORIGIN = "Which airport are you flying from? For example: \"Ryanair from Berlin to Barcelona tomorrow morning\"."
+NEED_FLIGHT = "Which flight? Tell me the flight number, or the airline, route and day."
+NO_MATCH = "I couldn't find a flight matching that. Try the flight number, e.g. /track FR1234 tomorrow"
+NOTHING_IN_IMAGE = "I couldn't find a flight in that picture. Try a clearer screenshot of the booking, or type the flight number."
+IMAGE_PRIVACY = ("(I read the picture only to find the flight details. It isn't stored, and names, booking "
+                 "references and prices are ignored.)")
+PICK_AGAIN = "Reply with one of the numbers above, or 'no'."
+CANCELLED_PENDING = "OK, I won't track it."
+
+
+def candidate_line(i: int, number: str, route_text: str, when: str) -> str:
+    return f"{i}. {number} {route_text}, {when}"
+
+
+def confirm_one(line: str) -> str:
+    return f"Did you mean {line}?\n\nReply yes to track it."
+
+
+def confirm_many(lines: list[str], booking: bool) -> str:
+    head = "I found these flights in your booking:" if booking else "I found several flights:"
+    tail = ("Reply yes to track all of them, or a number to track one."
+            if booking else "Reply with the number to track one.")
+    return head + "\n\n" + "\n".join(lines) + "\n\n" + tail
+
+
+def status_now(info: FlightInfo, e: DelayEstimate | None) -> str:
+    if info.cancelled:
+        return cancelled(info)
+    if info.departed:
+        return f"{info.number} {route(info)} has already left."
+    if e is not None and e.delay_min >= 15:
+        return delay_alert(info, e)
+    inc = info.incoming
+    if inc is None:
+        return (f"{info.number} {route(info)}, scheduled {_hm(info.sched_dep_local)}: I can't see the "
+                "incoming plane yet (it usually shows up a few hours before departure), so no delay signs "
+                "for now.")
+    lands = _hm(inc.eta.astimezone(info.sched_dep_local.tzinfo))
+    src = f" from {inc.from_airport}" if inc.from_airport else ""
+    return (f"No delay signs for {info.number} {route(info)} right now. The plane coming in{src} "
+            f"({inc.number}) lands at {lands}, in time for your {_hm(info.sched_dep_local)} departure.\n\n"
+            "I can't see air traffic control or boarding problems, so this isn't a promise.")

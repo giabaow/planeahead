@@ -167,5 +167,59 @@ class AeroDataBox:
         incoming = pick_incoming(legs, info.origin_icao, info.sched_dep)
         return FlightInfo(**{**info.__dict__, "incoming": incoming})
 
+    async def search_departures(self, origin_iata: str, day: str, time_of_day: str,
+                      airline_iata: str | None = None, destination_iata: str | None = None) -> list[Departure]:
+        found: list[Departure] = []
+        for start, end in TIME_WINDOWS.get(time_of_day, TIME_WINDOWS["any"]):
+            self.calls += 1
+            r = await self.client.get(
+                f"/flights/airports/iata/{origin_iata}/{day}T{start}/{day}T{end}",
+                params={"direction": "Departure", "withCodeshared": "false", "withCargo": "false",
+                        "withPrivate": "false", "withCancelled": "true", "withLeg": "false"})
+            if r.status_code in (204, 400, 404):
+                continue
+            if r.status_code in (401, 403, 429):
+                raise AeroDataBoxError(f"AeroDataBox HTTP {r.status_code}")
+            r.raise_for_status()
+            found += parse_departures(r.json())
+        return sorted(
+            (d for d in found
+             if (not airline_iata or d.airline_iata == airline_iata)
+             and (not destination_iata or d.destination_iata == destination_iata)),
+            key=lambda d: d.sched_local)
+
     async def aclose(self) -> None:
         await self.client.aclose()
+
+
+# ---------- departure search (for questions without a flight number) ----------
+
+TIME_WINDOWS = {  # local time at the departure airport
+    "night": [("00:00", "04:59")],
+    "morning": [("05:00", "11:59")],
+    "afternoon": [("12:00", "17:59")],
+    "evening": [("18:00", "23:59")],
+    "any": [("00:00", "11:59"), ("12:00", "23:59")],  # the API allows 12 h per call
+}
+
+
+@dataclass(frozen=True)
+class Departure:
+    number: str
+    airline_iata: str | None
+    destination_iata: str | None
+    sched_local: datetime
+
+
+def parse_departures(data) -> list[Departure]:
+    out = []
+    for f in (data or {}).get("departures", []) if isinstance(data, dict) else []:
+        if f.get("isCargo") or f.get("codeshareStatus") == "IsCodeshared":
+            continue
+        mv = f.get("movement") or {}
+        when = _t(mv, "scheduledTime", "local")
+        number = normalize_flight_number(f.get("number") or "")
+        if when and number:
+            out.append(Departure(number, (f.get("airline") or {}).get("iata"),
+                                 (mv.get("airport") or {}).get("iata"), when))
+    return out

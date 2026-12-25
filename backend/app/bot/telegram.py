@@ -25,5 +25,17 @@ class Telegram:
             "chat_id": chat_id, "text": text, "disable_web_page_preview": True})
         r.raise_for_status()
 
+    async def download_file(self, file_id: str, max_bytes: int = 5_000_000) -> bytes:
+        """Download a file a user sent (e.g. a booking screenshot)."""
+        r = await self.client.get("getFile", params={"file_id": file_id})
+        r.raise_for_status()
+        info = r.json()["result"]
+        if info.get("file_size", 0) > max_bytes:
+            raise ValueError("file too large")
+        base = str(self.client.base_url).replace("/bot", "/file/bot", 1)
+        f = await self.client.get(base + info["file_path"])
+        f.raise_for_status()
+        return f.content
+
     async def aclose(self) -> None:
         await self.client.aclose()
