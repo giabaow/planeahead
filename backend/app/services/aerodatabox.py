@@ -148,7 +148,7 @@ class AeroDataBox:
     async def _get(self, path: str):
         self.calls += 1
         r = await self.client.get(path)
-        if r.status_code == 204:
+        if r.status_code in (204, 400, 404):  # no such flight / invalid number or date
             return []
         if r.status_code in (401, 403, 429):
             raise AeroDataBoxError(f"AeroDataBox HTTP {r.status_code}: {r.text[:120]}")

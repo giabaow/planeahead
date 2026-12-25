@@ -241,3 +241,77 @@ def test_flight_rights_long_haul_and_not_covered():
     assert "4+ hours" in text
     inbound = replace(jfk, origin_country="US", destination_country="DE", airline_iata="AA", number="AA100")
     assert "doesn't cover this flight" in M.flight_rights(inbound)
+
+
+# ---------- review fixes (PR #1) ----------
+
+class FailingTelegram(FakeTelegram):
+    """Sends normally, except to chats in `blocked`, which answer 403 like a blocked bot."""
+    def __init__(self, blocked):
+        super().__init__()
+        self.blocked = blocked
+
+    async def send(self, chat_id, text):
+        import httpx
+        if chat_id in self.blocked:
+            req = httpx.Request("POST", "https://api.telegram.org/botX/sendMessage")
+            raise httpx.HTTPStatusError("403", request=req, response=httpx.Response(403, request=req))
+        await super().send(chat_id, text)
+
+
+def _rows():
+    with store.session() as s:
+        return {r.chat_id: r for r in s.exec(__import__("sqlmodel").select(store.TrackedFlight))}
+
+
+def test_blocked_user_does_not_stop_other_flights(bot):
+    asyncio.run(bot.handle(msg(f"/track LH192 {DATE}", chat=1)))
+    asyncio.run(bot.handle(msg(f"/track LH192 {DATE}", chat=2)))
+    bot.tg = FailingTelegram(blocked={1})
+    asyncio.run(bot.check_due(DEP - timedelta(hours=2)))
+    assert any(c == 2 and "Heads-up" in t for c, t in bot.tg.sent)   # chat 2 still warned
+    rows = _rows()
+    assert rows[1].active is False and rows[1].notified_delay_min is None  # blocked: stop, nothing "delivered"
+    assert rows[2].notified_delay_min == 25 and rows[2].last_checked_at is not None
+
+
+def test_today_means_european_date_not_utc():
+    # 00:30 in Berlin on 25 Dec is still 24 Dec in UTC
+    now = datetime(2026, 12, 24, 23, 30, tzinfo=UTC)
+    assert botmain.local_today(now) == date(2026, 12, 25)
+
+
+def test_no_delay_alert_after_departure(bot):
+    departed = {**OUR, "status": "Departed"}
+    bot.adb.legs_by_path[f"/flights/number/LH192/{DATE}"] = [OUR]
+    asyncio.run(bot.handle(msg(f"/track LH192 {DATE}")))
+    bot.adb.legs_by_path[f"/flights/number/LH192/{DATE}"] = [departed]
+    asyncio.run(bot.check_due(DEP - timedelta(minutes=20)))
+    assert len(bot.tg.sent) == 1                      # only the "Tracking" message
+    assert _rows()[42].active is False
+
+
+def test_codeshare_number_is_stored_as_typed(bot):
+    bot.adb.legs_by_path[f"/flights/number/UA9031/{DATE}"] = [OUR]   # API answers with LH 192
+    asyncio.run(bot.handle(msg(f"/track UA9031 {DATE}")))
+    asyncio.run(bot.handle(msg(f"/track UA9031 {DATE}")))
+    assert "already tracking UA9031" in bot.tg.sent[-1][1]
+    asyncio.run(bot.handle(msg("/stop UA9031")))
+    assert "stopped tracking UA9031" in bot.tg.sent[-1][1]
+
+
+def test_unknown_flight_400_or_404_means_not_found():
+    import httpx
+    from app.services.aerodatabox import AeroDataBox
+    for code in (400, 404):
+        adb = AeroDataBox("k", transport=httpx.MockTransport(lambda r, c=code: httpx.Response(c)))
+        assert asyncio.run(adb.get_flight("XY9999", DATE)) is None
+
+
+def test_big_delay_estimate_keeps_checking_before_scheduled_time():
+    # 300 min estimate at 08:00 for a 12:00 flight: still checked during 08:00-12:00
+    sched = datetime(2026, 12, 28, 12, 0, tzinfo=UTC)
+    at_9 = datetime(2026, 12, 28, 9, 0, tzinfo=UTC)
+    assert tracker.is_due(at_9, sched, at_9 - timedelta(minutes=45), 300)
+    assert not tracker.is_due(at_9, sched, at_9 - timedelta(minutes=10), 300)
+    assert not tracker.is_due(sched - timedelta(hours=5), sched, None, 300)  # still not too early

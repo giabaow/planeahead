@@ -31,10 +31,12 @@ def check_interval(minutes_to_departure: float) -> timedelta | None:
 
 def is_due(now: datetime, sched_dep: datetime, last_checked: datetime | None,
            last_delay: int | None) -> bool:
-    expected_dep = sched_dep + timedelta(minutes=last_delay or 0)
-    interval = check_interval((expected_dep - now).total_seconds() / 60)
-    if interval is None:
+    # The window opens 4 h before the SCHEDULED time, even after a big delay estimate:
+    # the delay can disappear (e.g. aircraft swap) and the user must hear about it.
+    if check_interval((sched_dep - now).total_seconds() / 60) is None:
         return False
+    expected_dep = sched_dep + timedelta(minutes=last_delay or 0)
+    interval = check_interval((expected_dep - now).total_seconds() / 60) or timedelta(minutes=45)
     return last_checked is None or now - last_checked >= interval
 
 

@@ -239,7 +239,9 @@ def fetch(args) -> None:
                     row = {"provider": p.name, "found": "error", "calls": 1,
                            "error": f"HTTP {e.response.status_code}: {e.response.text[:150]}"}
                 except httpx.HTTPError as e:
-                    row = {"provider": p.name, "found": "error", "calls": 1, "error": str(e)[:200]}
+                    # Error text can include the request URL, and AviationStack's key is in it.
+                    msg = re.sub(r"access_key=[^&\s]+", "access_key=<redacted>", str(e))
+                    row = {"provider": p.name, "found": "error", "calls": 1, "error": msg[:200]}
                 row.update(run_at_utc=run_at, label=args.label, flight=flight, date=date)
                 writer.writerow({k: row.get(k) for k in FIELDS})
                 total_calls[p.name] += int(row.get("calls") or 0)

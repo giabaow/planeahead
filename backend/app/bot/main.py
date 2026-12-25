@@ -14,6 +14,7 @@ import asyncio
 import logging
 import re
 from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -28,6 +29,8 @@ from app.services.aerodatabox import AeroDataBox, AeroDataBoxError, FlightInfo, 
 log = logging.getLogger("planeahead.bot")
 
 MAX_FLIGHTS_PER_CHAT = 5
+# Users are in Europe first: 'today' means today in Central European time, not UTC.
+USER_TZ = ZoneInfo("Europe/Berlin")
 MAX_ACTIVE_FLIGHTS = 30  # test scope (doc section 8, item 7)
 FLIGHT_RE = re.compile(r"^[A-Z0-9]{2}\d{1,4}[A-Z]?$")
 
@@ -40,6 +43,10 @@ def safe_error(e: Exception) -> str:
         return type(e).__name__
     first = (str(e).splitlines() or [""])[0][:200]
     return f"{type(e).__name__}: {first}" if "api.telegram.org" not in first else type(e).__name__
+
+
+def local_today(now: datetime | None = None) -> date:
+    return (now or datetime.now(UTC)).astimezone(USER_TZ).date()
 
 
 def parse_date(raw: str | None, today: date) -> date | None:
@@ -98,7 +105,7 @@ class Bot:
             await self.tg.send(chat_id, M.WELCOME)
 
     async def track(self, chat_id: int, args: list[str]) -> None:
-        parsed = parse_track(args, datetime.now(UTC).date())
+        parsed = parse_track(args, local_today())
         if isinstance(parsed, str):
             await self.tg.send(chat_id, parsed)
             return
@@ -122,7 +129,7 @@ class Bot:
             return
         with store.session() as s:
             s.add(store.TrackedFlight(
-                chat_id=chat_id, flight_number=info.number, flight_date=info.date,
+                chat_id=chat_id, flight_number=number, flight_date=info.date,
                 route=M.route(info), sched_dep_utc=info.sched_dep,
                 sched_dep_local=info.sched_dep_local.strftime("%H:%M"),
             ))
@@ -136,7 +143,7 @@ class Bot:
         number = normalize_flight_number(args[0])
         with store.session() as s:
             mine = [f for f in store.active_for_chat(s, chat_id) if f.flight_number == number]
-        d = mine[0].flight_date if mine else datetime.now(UTC).date().isoformat()
+        d = mine[0].flight_date if mine else local_today().isoformat()
         try:
             info = await self.adb.get_flight(number, d, with_incoming=False)
         except Exception as e:
@@ -207,31 +214,41 @@ class Bot:
                 continue
             try:
                 info = await self.adb.get_flight(f.flight_number, f.flight_date)
+                if info is None:
+                    self._save(f, last_checked_at=now)
+                    continue
+                await self._process(f, info, now)
             except Exception as e:
+                # One bad flight (API error, blocked user...) must not stop the others.
                 log.warning("check failed for %s %s: %s", f.flight_number, f.flight_date, safe_error(e))
-                continue
-            if info is None:
                 self._save(f, last_checked_at=now)
-                continue
-            await self._process(f, info, now)
 
     async def _process(self, f: store.TrackedFlight, info: FlightInfo, now: datetime) -> None:
         e = estimate(snapshot_from(info))
         decision = tracker.decide(e, info.cancelled, f.notified_delay_min, f.notified_cancelled)
+        if info.departed:
+            # Already gone: a "will probably leave late" message now would be wrong.
+            decision = tracker.Decision("none")
         updates: dict = {"last_checked_at": now, "last_delay_min": e.delay_min if e else None,
                          "sched_dep_utc": info.sched_dep}
-        text = None
-        if decision.kind == "cancelled":
-            text, updates["notified_cancelled"] = M.cancelled(info), True
-        elif decision.kind in ("delay", "delay_changed"):
-            text = M.delay_alert(info, e, changed=decision.kind == "delay_changed")
-            updates["notified_delay_min"] = e.delay_min
-        elif decision.kind == "back_on_track":
-            text, updates["notified_delay_min"] = M.back_on_track(info), None
         if info.departed:
             updates["active"] = False
+        text, notified = None, {}
+        if decision.kind == "cancelled":
+            text, notified = M.cancelled(info), {"notified_cancelled": True}
+        elif decision.kind in ("delay", "delay_changed"):
+            text = M.delay_alert(info, e, changed=decision.kind == "delay_changed")
+            notified = {"notified_delay_min": e.delay_min}
+        elif decision.kind == "back_on_track":
+            text, notified = M.back_on_track(info), {"notified_delay_min": None}
         if text:
-            await self.tg.send(f.chat_id, text)
+            try:
+                await self.tg.send(f.chat_id, text)
+                updates.update(notified)  # only remember what the user actually received
+            except httpx.HTTPStatusError as err:
+                log.warning("could not message chat for %s: %s", f.flight_number, safe_error(err))
+                if err.response.status_code == 403:  # user blocked the bot: stop tracking for them
+                    updates["active"] = False
         self._save(f, **updates)
         log.info("checked %s %s: delay=%s decision=%s calls_total=%s", f.flight_number,
                  f.flight_date, updates["last_delay_min"], decision.kind, self.adb.calls)
