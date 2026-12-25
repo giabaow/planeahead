@@ -15,6 +15,8 @@ import logging
 import re
 from datetime import UTC, date, datetime, timedelta
 
+import httpx
+
 from app.bot import messages as M
 from app.bot import store, tracker
 from app.bot.telegram import Telegram
@@ -28,6 +30,13 @@ log = logging.getLogger("planeahead.bot")
 MAX_FLIGHTS_PER_CHAT = 5
 MAX_ACTIVE_FLIGHTS = 30  # test scope (doc section 8, item 7)
 FLIGHT_RE = re.compile(r"^[A-Z0-9]{2}\d{1,4}[A-Z]?$")
+
+
+def safe_error(e: Exception) -> str:
+    """Describe an error without its URL: Telegram URLs contain the bot token."""
+    if isinstance(e, httpx.HTTPStatusError):
+        return f"HTTP {e.response.status_code}"
+    return type(e).__name__
 
 
 def parse_date(raw: str | None, today: date) -> date | None:
@@ -100,7 +109,7 @@ class Bot:
         try:
             info = await self.adb.get_flight(number, d.isoformat(), with_incoming=False)
         except (AeroDataBoxError, Exception) as e:  # network errors too
-            log.warning("lookup failed for %s %s: %s", number, d, e)
+            log.warning("lookup failed for %s %s: %s", number, d, safe_error(e))
             await self.tg.send(chat_id, M.SERVICE_DOWN)
             return
         if info is None:
@@ -166,7 +175,7 @@ class Bot:
             try:
                 info = await self.adb.get_flight(f.flight_number, f.flight_date)
             except Exception as e:
-                log.warning("check failed for %s %s: %s", f.flight_number, f.flight_date, e)
+                log.warning("check failed for %s %s: %s", f.flight_number, f.flight_date, safe_error(e))
                 continue
             if info is None:
                 self._save(f, last_checked_at=now)
@@ -214,18 +223,18 @@ class Bot:
                     if "message" in u:
                         try:
                             await self.handle(u["message"])
-                        except Exception:
-                            log.exception("failed to handle message")
+                        except Exception as e:
+                            log.warning("failed to handle message: %s", safe_error(e))
             except Exception as e:
-                log.warning("telegram polling error: %s", e)
+                log.warning("telegram polling error: %s", safe_error(e))
                 await asyncio.sleep(5)
 
     async def check_loop(self, every_s: int = 60) -> None:
         while True:
             try:
                 await self.check_due()
-            except Exception:
-                log.exception("checker error")
+            except Exception as e:
+                log.warning("checker error: %s", safe_error(e))
             await asyncio.sleep(every_s)
 
 

@@ -196,3 +196,11 @@ def test_flights_are_private_per_chat(bot):
     asyncio.run(bot.handle(msg(f"/track LH192 {DATE}", chat=1)))
     asyncio.run(bot.handle(msg("/myflights", chat=2)))
     assert "not tracking any flights" in bot.tg.sent[-1][1]
+
+
+def test_errors_are_logged_without_the_url():
+    import httpx
+    req = httpx.Request("GET", "https://api.telegram.org/bot123:SECRET/getUpdates")
+    err = httpx.HTTPStatusError("502", request=req, response=httpx.Response(502, request=req))
+    assert botmain.safe_error(err) == "HTTP 502"
+    assert "SECRET" not in botmain.safe_error(httpx.ConnectError("boom", request=req))
