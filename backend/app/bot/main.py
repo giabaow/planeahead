@@ -36,7 +36,10 @@ def safe_error(e: Exception) -> str:
     """Describe an error without its URL: Telegram URLs contain the bot token."""
     if isinstance(e, httpx.HTTPStatusError):
         return f"HTTP {e.response.status_code}"
-    return type(e).__name__
+    if isinstance(e, httpx.HTTPError):
+        return type(e).__name__
+    first = (str(e).splitlines() or [""])[0][:200]
+    return f"{type(e).__name__}: {first}" if "api.telegram.org" not in first else type(e).__name__
 
 
 def parse_date(raw: str | None, today: date) -> date | None:
@@ -225,9 +228,16 @@ class Bot:
                             await self.handle(u["message"])
                         except Exception as e:
                             log.warning("failed to handle message: %s", safe_error(e))
+                            await self._sorry(u["message"])
             except Exception as e:
                 log.warning("telegram polling error: %s", safe_error(e))
                 await asyncio.sleep(5)
+
+    async def _sorry(self, msg: dict) -> None:
+        try:
+            await self.tg.send(msg["chat"]["id"], M.SORRY)
+        except Exception:
+            pass
 
     async def check_loop(self, every_s: int = 60) -> None:
         while True:

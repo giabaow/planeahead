@@ -204,3 +204,13 @@ def test_errors_are_logged_without_the_url():
     err = httpx.HTTPStatusError("502", request=req, response=httpx.Response(502, request=req))
     assert botmain.safe_error(err) == "HTTP 502"
     assert "SECRET" not in botmain.safe_error(httpx.ConnectError("boom", request=req))
+
+
+def test_chat_id_column_fits_large_telegram_ids():
+    from sqlalchemy import BigInteger
+    assert isinstance(store.TrackedFlight.__table__.c.chat_id.type, BigInteger)
+
+
+def test_large_chat_id_round_trip(bot):
+    asyncio.run(bot.handle(msg(f"/track LH192 {DATE}", chat=7_123_456_789)))
+    assert "Tracking LH192" in bot.tg.sent[-1][1]

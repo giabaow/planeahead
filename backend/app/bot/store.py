@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+from sqlalchemy import BigInteger, Column
 from sqlmodel import Field, Session, SQLModel, create_engine, select
 
 from app.core.config import settings
@@ -17,7 +18,8 @@ class TrackedFlight(SQLModel, table=True):
     __tablename__ = "pa_tracked_flight"
 
     id: int | None = Field(default=None, primary_key=True)
-    chat_id: int = Field(index=True)
+    # Telegram chat ids go beyond 32-bit integers
+    chat_id: int = Field(sa_column=Column(BigInteger, index=True, nullable=False))
     flight_number: str
     flight_date: str                        # local departure date, YYYY-MM-DD
     route: str = ""                         # e.g. "FRA → BER"
