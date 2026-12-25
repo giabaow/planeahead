@@ -6,6 +6,10 @@ PlaneAhead is a Telegram bot for travellers in Europe. It watches your flight *a
 that flies in before it*. If that incoming plane is running late, your flight can't leave on time,
 so PlaneAhead warns you early and tells you what you're owed under EU rules.
 
+Just write to it in plain words ("Will my Ryanair from Berlin to Barcelona tomorrow morning be
+late?") or send a screenshot of your booking. The AI understands the request; tested code checks
+the flight against real data and does the maths.
+
 Try it: [@PlaneAheadBot](https://t.me/PlaneAheadBot) (runs while the demo machine is on).
 
 > Status: working MVP slice for a demo. Not yet hosted 24/7. Not legal advice.
@@ -28,13 +32,22 @@ Try it: [@PlaneAheadBot](https://t.me/PlaneAheadBot) (runs while the demo machin
 4. **`/track LH192 today`** (or any flight leaving Europe today): a real lookup, live. Show
    `/myflights`. The bot checks from 4 h before departure and only messages when something changes.
 5. **`/rights LH192`**: rights for that exact flight (distance band, meals threshold, refund).
-6. **Honesty slide.** The incoming-plane rule caught 4 of 13 real delays with 1 false alarm in our
+6. **Plain language.** Type *"Will my Lufthansa from Frankfurt to Barcelona today be late?"*.
+   The AI picks out airline, route and time; the bot finds the real departures and asks
+   *"Did you mean LH1130 at 14:30?"*. Reply **yes** and it's tracked.
+7. **Booking screenshot.** Send a screenshot of a booking: the bot lists the flights it found and
+   asks before tracking. Names, booking references and prices are ignored; the image isn't stored.
+8. **Honesty slide.** The incoming-plane rule caught 4 of 13 real delays with 1 false alarm in our
    test (34 flights, 23-24 Dec). It never says "on time", only "no delay signs". Next: a
    history-based model (V2) for delays caused by ATC, weather and boarding.
 
 ## How it works
 
 ```
+free text / screenshot ──► Gemini (app/ai): intent + flight fields as strict JSON
+                               │
+                               ▼  every field validated in code, flight checked in AeroDataBox,
+                                  user confirms ("yes") before anything is tracked
 Telegram ──► bot (app/bot) ──► AeroDataBox: your flight + the aircraft's earlier legs
                  │                      │
                  │                      ▼
@@ -46,8 +59,11 @@ Telegram ──► bot (app/bot) ──► AeroDataBox: your flight + the aircra
                  └──► Neon Postgres (tracked flights)
 ```
 
-- **Code computes, the AI explains.** Delay estimates and rights come from tested rules,
-  never from a language model.
+- **The AI understands, code decides.** The model only turns messages and screenshots into
+  fields (flight number, date, airline, airports). Delay estimates and rights come from tested
+  rules, never from a language model. Nothing is tracked without the user's confirmation.
+- **Safe AI use:** emails and phone numbers are removed before text is sent; screenshots aren't
+  stored; 30 AI requests per chat per day; if the model is down, commands still work.
 - **Checks:** every 45 min from 4 h before departure, every 15 min in the last hour
   (about 12 API calls per flight).
 - **Messages only on change:** new delay, bigger delay, back on track, cancelled.
@@ -56,18 +72,20 @@ Telegram ──► bot (app/bot) ──► AeroDataBox: your flight + the aircra
 
 ```bash
 cd backend
-cp .env.example .env        # then fill in TELEGRAM_BOT_TOKEN and AERODATABOX_API_KEY
+cp .env.example .env        # then fill in TELEGRAM_BOT_TOKEN, AERODATABOX_API_KEY
+                            # and GOOGLE_API_KEY (Gemini; optional, turns on plain language)
 neon init --no-config ...   # optional: writes DATABASE_URL (otherwise a local SQLite file is used)
 uv run python -m app.bot.main
 ```
 
-Tests: `uv run pytest tests/unit/test_bot.py tests/unit/test_delay_v1.py tests/unit/test_eu261.py`
+Tests: `uv run pytest tests/unit/test_bot.py tests/unit/test_assistant.py tests/unit/test_delay_v1.py tests/unit/test_eu261.py`
 
 ## Project layout
 
 | Path | What |
 |---|---|
-| `backend/app/bot/` | Telegram bot: commands, checker, messages, demo |
+| `backend/app/ai/` | Gemini client and the request/booking reader (validated output) |
+| `backend/app/bot/` | Telegram bot: commands, plain-language assistant, checker, messages, demo |
 | `backend/app/predict/` | V1 delay rule and its inputs |
 | `backend/app/rights/` | EU261 calculator (v1, flights before 23 Oct 2027) |
 | `backend/app/services/aerodatabox.py` | Flight data client |
@@ -82,3 +100,5 @@ The old AeroOps AI code (airline operations agents) is kept for now and tagged `
 - The V1 rule only sees the incoming plane. ATC, weather, de-icing and boarding delays are missed.
 - EU261 v1 rules are a draft pending a legal check; the amended rules (from 23 Oct 2027) aren't covered.
 - AeroDataBox free plan: test scope is 30 flights at a time.
+- Gemini free plan: Google may use requests to improve its products. Switch to the paid plan
+  before real users.
