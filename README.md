@@ -19,6 +19,12 @@ Try it: [@PlaneAheadBot](https://t.me/PlaneAheadBot) (runs while the demo machin
 </p>
 <p align="center"><i>Live on 25 Dec 2026: tracking a real Lufthansa flight, checking it, and the rights card for LH192.</i></p>
 
+<p align="center">
+  <img src="docs/images/planeahead-ai-chat.png" alt="PlaneAhead understanding plain language: asked 'Will my Lufthansa from Frankfurt to Berlin this afternoon be late?', it lists three real flights, tracks LH192 after the user replies 2, says no delay signs because the incoming plane LH873 from Bergen lands at 15:00, and shows €250 rights for a 4-hour delay" width="480">
+</p>
+<p align="center"><i>Plain language, no commands: the AI understands the question, the code finds the real flights,
+checks the incoming plane and works out the rights.</i></p>
+
 ---
 
 ## Demo script (about 3 minutes)
