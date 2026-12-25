@@ -1,7 +1,7 @@
 """Storage for tracked flights (Phase 1 slice 1).
 
-Uses its own database URL (PLANEAHEAD_DATABASE_URL) so the bot runs locally with
-SQLite and later on Neon Postgres, without touching the old AeroOps tables.
+Database: Neon Postgres (DATABASE_URL from `neon env pull`), or a local SQLite file
+when Neon isn't configured. Tables are prefixed pa_ to stay apart from old AeroOps tables.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ class TrackedFlight(SQLModel, table=True):
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
-engine = create_engine(settings.planeahead_database_url)
+engine = create_engine(settings.bot_database_url, pool_pre_ping=True)  # Neon closes idle connections
 
 
 def init() -> None:

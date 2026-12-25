@@ -244,7 +244,7 @@ async def run() -> None:
     store.init()
     bot = Bot(Telegram(settings.telegram_bot_token),
               AeroDataBox(settings.aerodatabox_api_key, settings.aerodatabox_host))
-    log.info("PlaneAhead bot running (database: %s)", settings.planeahead_database_url.split("@")[-1])
+    log.info("PlaneAhead bot running (database: %s)", store.engine.url.render_as_string(hide_password=True).split("@")[-1].split("?")[0])
     await asyncio.gather(bot.command_loop(), bot.check_loop())
 
 
