@@ -235,3 +235,32 @@ def test_rights_question_uses_the_tracked_flight(make_bot):
     asyncio.run(bot.track(42, ["LH192", DATE]))
     reply = say(bot, "what am I owed if it's 4 hours late?")
     assert reply.startswith("Your rights for LH192")
+
+
+def test_gemini_retries_once_after_a_hang():
+    import httpx
+    from app.ai.gemini import Gemini
+    calls = {"n": 0}
+    ok = {"candidates": [{"content": {"parts": [{"text": '{"intent": "help", "flights": []}'}]}}]}
+
+    def handler(request):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise httpx.ReadTimeout("hung", request=request)
+        return httpx.Response(200, json=ok)
+
+    ai = Gemini("k", "m", transport=httpx.MockTransport(handler))
+    assert asyncio.run(ai.extract("i", {}, text="hi")) == {"intent": "help", "flights": []}
+    assert calls["n"] == 2
+
+
+def test_gemini_gives_up_after_two_hangs():
+    import httpx
+    from app.ai.gemini import Gemini
+
+    def handler(request):
+        raise httpx.ReadTimeout("hung", request=request)
+
+    ai = Gemini("k", "m", transport=httpx.MockTransport(handler))
+    with pytest.raises(AIUnavailable):
+        asyncio.run(ai.extract("i", {}, text="hi"))

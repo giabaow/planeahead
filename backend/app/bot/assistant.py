@@ -53,6 +53,7 @@ class Assistant:
         if not self._ai_allowed(chat_id, today):
             await self.bot.tg.send(chat_id, M.AI_LIMIT)
             return
+        await self._typing(chat_id)
         try:
             u = await understand(self.ai, text, today)
         except AIUnavailable as e:
@@ -65,6 +66,7 @@ class Assistant:
         if not self._ai_allowed(chat_id, today):
             await self.bot.tg.send(chat_id, M.AI_LIMIT)
             return
+        await self._typing(chat_id)
         try:
             flights = await read_booking(self.ai, image, mime, today)
         except AIUnavailable as e:
@@ -188,6 +190,11 @@ class Assistant:
         if len(rest.split()) >= 2:  # "yes, will it be late?": answer the rest too
             await self.on_text(chat_id, rest, today)
         return True
+
+    async def _typing(self, chat_id: int) -> None:
+        typing = getattr(self.bot.tg, "typing", None)
+        if typing is not None:
+            await typing(chat_id)
 
     def _latest_tracked(self, chat_id: int) -> str | None:
         with store.session() as s:

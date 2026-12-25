@@ -25,6 +25,13 @@ class Telegram:
             "chat_id": chat_id, "text": text, "disable_web_page_preview": True})
         r.raise_for_status()
 
+    async def typing(self, chat_id: int) -> None:
+        """Show "typing…" in the chat (lasts ~5 s or until the next message)."""
+        try:
+            await self.client.post("sendChatAction", json={"chat_id": chat_id, "action": "typing"})
+        except httpx.HTTPError:
+            pass  # cosmetic only
+
     async def download_file(self, file_id: str, max_bytes: int = 5_000_000) -> bytes:
         """Download a file a user sent (e.g. a booking screenshot)."""
         r = await self.client.get("getFile", params={"file_id": file_id})

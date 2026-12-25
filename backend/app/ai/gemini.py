@@ -21,10 +21,14 @@ class AIUnavailable(Exception):
 
 
 class Gemini:
+    # The model usually answers in ~1 s but now and then hangs: give up early and retry once.
+    TIMEOUT_S = 8
+    ATTEMPTS = 2
+
     def __init__(self, api_key: str, model: str, transport: httpx.AsyncBaseTransport | None = None):
         self.model = model
         self.client = httpx.AsyncClient(base_url=API, headers={"x-goog-api-key": api_key},
-                                        timeout=30, transport=transport)
+                                        timeout=self.TIMEOUT_S, transport=transport)
 
     async def extract(self, instruction: str, schema: dict, text: str | None = None,
                       image: bytes | None = None, image_mime: str = "image/jpeg") -> dict:
@@ -41,7 +45,16 @@ class Gemini:
                                  "temperature": 0},
         }
         try:
-            r = await self.client.post(f"/models/{self.model}:generateContent", json=body)
+            for attempt in range(self.ATTEMPTS):
+                try:
+                    r = await self.client.post(f"/models/{self.model}:generateContent", json=body)
+                except httpx.TimeoutException:
+                    if attempt + 1 == self.ATTEMPTS:
+                        raise
+                    continue
+                if r.status_code in (500, 503) and attempt + 1 < self.ATTEMPTS:
+                    continue  # overloaded: one quick retry
+                break
             r.raise_for_status()
             out = r.json()["candidates"][0]["content"]["parts"][0]["text"]
             data = json.loads(out)
