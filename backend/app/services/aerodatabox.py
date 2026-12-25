@@ -13,6 +13,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
+from urllib.parse import quote
+
 import httpx
 
 # Statuses where the incoming plane's arrival time is based on real movement.
@@ -80,7 +82,7 @@ def parse_flight(data, date: str) -> FlightInfo | None:
         sched, sched_local = _t(dep, "scheduledTime"), _t(dep, "scheduledTime", "local")
         if not sched or not sched_local:
             continue
-        if sched_local.date().isoformat() != date and len(legs) > 1:
+        if sched_local.date().isoformat() != date:  # e.g. last night's leg landing today
             continue
         revised = _t(dep, "revisedTime") or _t(dep, "predictedTime")
         return FlightInfo(
@@ -145,9 +147,9 @@ class AeroDataBox:
         )
         self.calls = 0  # running total, to keep an eye on the plan's quota
 
-    async def _get(self, path: str):
+    async def _get(self, path: str, params: dict | None = None):
         self.calls += 1
-        r = await self.client.get(path)
+        r = await self.client.get(path, params=params)
         if r.status_code in (204, 400, 404):  # no such flight / invalid number or date
             return []
         if r.status_code in (401, 403, 429):
@@ -156,11 +158,12 @@ class AeroDataBox:
         return r.json()
 
     async def get_flight(self, number: str, date: str, with_incoming: bool = True) -> FlightInfo | None:
-        number = normalize_flight_number(number)
-        info = parse_flight(await self._get(f"/flights/number/{number}/{date}"), date)
+        number = quote(normalize_flight_number(number), safe="")
+        info = parse_flight(await self._get(f"/flights/number/{number}/{quote(date, safe='')}",
+                                            {"dateLocalRole": "Departure"}), date)
         if info is None or not with_incoming or not (info.registration and info.origin_icao):
             return info
-        legs = await self._get(f"/flights/reg/{info.registration}/{date}")
+        legs = await self._get(f"/flights/reg/{quote(info.registration, safe='')}/{date}")
         incoming = pick_incoming(legs, info.origin_icao, info.sched_dep)
         return FlightInfo(**{**info.__dict__, "incoming": incoming})
 

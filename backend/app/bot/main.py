@@ -32,6 +32,7 @@ MAX_FLIGHTS_PER_CHAT = 5
 # Users are in Europe first: 'today' means today in Central European time, not UTC.
 USER_TZ = ZoneInfo("Europe/Berlin")
 MAX_ACTIVE_FLIGHTS = 30  # test scope (doc section 8, item 7)
+LOOKUPS_PER_CHAT_PER_DAY = 40  # protects the AeroDataBox quota from one chat
 FLIGHT_RE = re.compile(r"^[A-Z0-9]{2}\d{1,4}[A-Z]?$")
 
 
@@ -78,6 +79,15 @@ def parse_track(args: list[str], today: date) -> tuple[str, date] | str:
 class Bot:
     def __init__(self, tg: Telegram, adb: AeroDataBox):
         self.tg, self.adb = tg, adb
+        self.lookups: dict[tuple[int, date], int] = {}
+
+    async def _lookup_allowed(self, chat_id: int) -> bool:
+        key = (chat_id, local_today())
+        self.lookups[key] = self.lookups.get(key, 0) + 1
+        if self.lookups[key] > LOOKUPS_PER_CHAT_PER_DAY:
+            await self.tg.send(chat_id, M.TOO_MANY)
+            return False
+        return True
 
     # ---------- commands ----------
 
@@ -118,6 +128,8 @@ class Bot:
             if len(mine) >= MAX_FLIGHTS_PER_CHAT or len(store.all_active(s)) >= MAX_ACTIVE_FLIGHTS:
                 await self.tg.send(chat_id, M.LIMIT.format(n=MAX_FLIGHTS_PER_CHAT))
                 return
+        if not await self._lookup_allowed(chat_id):
+            return
         try:
             info = await self.adb.get_flight(number, d.isoformat(), with_incoming=False)
         except (AeroDataBoxError, Exception) as e:  # network errors too
@@ -141,6 +153,11 @@ class Bot:
             await self.tg.send(chat_id, M.RIGHTS)
             return
         number = normalize_flight_number(args[0])
+        if not FLIGHT_RE.match(number):
+            await self.tg.send(chat_id, "Send it like this: /rights LH192")
+            return
+        if not await self._lookup_allowed(chat_id):
+            return
         with store.session() as s:
             mine = [f for f in store.active_for_chat(s, chat_id) if f.flight_number == number]
         d = mine[0].flight_date if mine else local_today().isoformat()

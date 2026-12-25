@@ -14,7 +14,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from app.predict.delay_v1 import DelayEstimate
+from app.predict.delay_v1 import Confidence, DelayEstimate
 
 ALERT_THRESHOLD_MIN = 15   # warn when the estimate reaches this
 CHANGE_THRESHOLD_MIN = 15  # re-warn when the estimate moves this much
@@ -62,7 +62,8 @@ def decide(estimate: DelayEstimate | None, cancelled: bool,
     if notified_delay is None:
         return Decision("delay" if d >= ALERT_THRESHOLD_MIN else "none")
     if d < ALERT_THRESHOLD_MIN:
-        return Decision("back_on_track")
+        # Only if we can see the incoming plane: missing data is not good news.
+        return Decision("none" if estimate.confidence == Confidence.LOW else "back_on_track")
     if abs(d - notified_delay) >= CHANGE_THRESHOLD_MIN:
         return Decision("delay_changed")
     return Decision("none")

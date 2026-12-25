@@ -134,7 +134,7 @@ class FakeADB:
         real = AeroDataBox.__new__(AeroDataBox)
         real.calls = 0
 
-        async def fake_get(path):
+        async def fake_get(path, params=None):
             self.calls += 1
             return self.legs_by_path.get(path, [])
         real._get = fake_get
@@ -315,3 +315,43 @@ def test_big_delay_estimate_keeps_checking_before_scheduled_time():
     assert tracker.is_due(at_9, sched, at_9 - timedelta(minutes=45), 300)
     assert not tracker.is_due(at_9, sched, at_9 - timedelta(minutes=10), 300)
     assert not tracker.is_due(sched - timedelta(hours=5), sched, None, 300)  # still not too early
+
+
+# ---------- second review fixes (PR #1) ----------
+
+def test_rights_hint_only_for_flights_eu261_covers():
+    from dataclasses import replace
+    from app.bot import messages as M
+    from app.bot.demo import U27174
+    e = est(200)
+    assert "compensation" in M.rights_hint(U27174, e)                  # BER -> BCN: covered
+    us = replace(U27174, number="AA100", airline_iata="AA", origin_country="US",
+                 destination_country="GB", distance_km=5500)
+    assert M.rights_hint(us, e) == ""                                    # JFK -> LHR on a US airline
+
+
+def test_missing_incoming_data_is_not_good_news():
+    low = DelayEstimate(0, 0, 40, Confidence.LOW, ["incoming_aircraft_unknown"], "t")
+    assert tracker.decide(low, False, 60, False).kind == "none"          # stay quiet, keep the warning
+    assert tracker.decide(est(0), False, 60, False).kind == "back_on_track"  # seen and fine: tell them
+
+
+def test_rights_rejects_odd_input_and_limits_lookups(bot):
+    asyncio.run(bot.handle(msg("/rights LH1?withLocation=true&x=")))
+    assert "Send it like this: /rights LH192" in bot.tg.sent[-1][1]
+    assert bot.adb.calls == 0                                            # nothing sent to the API
+    for _ in range(botmain.LOOKUPS_PER_CHAT_PER_DAY):
+        asyncio.run(bot.handle(msg("/rights XX1")))
+    asyncio.run(bot.handle(msg("/rights XX1")))
+    assert "lot of lookups" in bot.tg.sent[-1][1]
+
+
+def test_timestamps_are_timezone_aware_columns():
+    cols = store.TrackedFlight.__table__.c
+    assert all(cols[c].type.timezone for c in ("sched_dep_utc", "last_checked_at", "created_at"))
+
+
+def test_previous_evening_leg_is_not_taken_for_the_requested_day():
+    late = leg("XY 123", "EDDF", "FRA", "LEMD", "MAD", "2026-12-27 22:30Z", "2026-12-27 23:30+01:00",
+               "2026-12-28 00:55Z")
+    assert parse_flight([late], DATE) is None                           # asked for the 28th, got the 27th

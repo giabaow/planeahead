@@ -61,6 +61,7 @@ TOO_FAR = "That's more than 30 days away. Add it again closer to the date."
 IN_PAST = "That date is in the past."
 ALREADY = "You're already tracking {number} on {date}."
 LIMIT = "You can track up to {n} flights at a time while PlaneAhead is in testing."
+TOO_MANY = "That's a lot of lookups today. Please try again tomorrow."
 SORRY = "Sorry, something went wrong on my side. Please try again in a minute."
 SERVICE_DOWN = "I can't reach my flight data right now. Please try again in a few minutes."
 NOT_TRACKING = "You're not tracking {number}."
@@ -185,8 +186,15 @@ def flight_rights(info: FlightInfo) -> str:
 
 def rights_hint(info: FlightInfo, e: DelayEstimate) -> str:
     """A short line for delay alerts, only when the delay gets long."""
-    from app.rights.eu261 import care_threshold_min
+    from app.rights.eu261 import EU_CARRIERS, Situation, care_threshold_min, evaluate
     if info.distance_km is None or not info.origin_country:
+        return ""
+    scope = evaluate(Situation(
+        distance_km=info.distance_km, departure_country=info.origin_country,
+        arrival_country=info.destination_country,
+        operating_carrier_eu=(info.airline_iata or info.number[:2]) in EU_CARRIERS,
+        scheduled_departure=info.sched_dep.date()))
+    if not scope.covered or scope.error:  # not an EU261 flight (or under the 2027 rules)
         return ""
     if e.delay_min >= 180:
         return f"This could mean compensation if you arrive 3+ hours late: see /rights {info.number}"

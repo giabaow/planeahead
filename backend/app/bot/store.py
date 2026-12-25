@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import BigInteger, Column
+from sqlalchemy import BigInteger, Column, DateTime
 from sqlmodel import Field, Session, SQLModel, create_engine, select
 
 from app.core.config import settings
@@ -23,14 +23,16 @@ class TrackedFlight(SQLModel, table=True):
     flight_number: str
     flight_date: str                        # local departure date, YYYY-MM-DD
     route: str = ""                         # e.g. "FRA → BER"
-    sched_dep_utc: datetime
+    # timestamptz: values stay UTC whatever the database session's timezone is
+    sched_dep_utc: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))
     sched_dep_local: str = ""               # "15:45" at the departure airport
     active: bool = Field(default=True, index=True)
-    last_checked_at: datetime | None = None
+    last_checked_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True)))
     last_delay_min: int | None = None
     notified_delay_min: int | None = None   # delay we last warned about (None = no warning sent)
     notified_cancelled: bool = False
-    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC),
+                                 sa_column=Column(DateTime(timezone=True), nullable=False))
 
 
 engine = create_engine(settings.bot_database_url, pool_pre_ping=True)  # Neon closes idle connections
