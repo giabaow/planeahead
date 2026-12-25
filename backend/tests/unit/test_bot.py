@@ -214,3 +214,30 @@ def test_chat_id_column_fits_large_telegram_ids():
 def test_large_chat_id_round_trip(bot):
     asyncio.run(bot.handle(msg(f"/track LH192 {DATE}", chat=7_123_456_789)))
     assert "Tracking LH192" in bot.tg.sent[-1][1]
+
+
+def test_demo_replays_the_real_u27174_case(bot):
+    asyncio.run(bot.demo(1, pause_s=0))
+    texts = [t for _, t in bot.tg.sent]
+    assert texts[0].startswith("🎬 Demo")
+    assert "Tracking U27174 BER → BCN" in texts[1]
+    alert = texts[2]
+    assert "will probably leave 11–31 min late" in alert      # EC7173 lands 14:51 + 35 min low-cost turnaround = 21 min
+    assert "around 15:26 instead of 15:05" in alert
+    assert "EC7173" in alert and "from BCN" in alert and "14:51" in alert
+    assert "predicted 21 minutes" in texts[3]
+    assert "€400 per person" in texts[4]                       # 1,502 km within the EU
+    assert "3+ hours" in texts[4]                              # meals from 3 h: intra-EU over 1,500 km
+
+
+def test_flight_rights_long_haul_and_not_covered():
+    from dataclasses import replace
+    from app.bot.demo import U27174
+    from app.bot import messages as M
+    jfk = replace(U27174, number="LH400", destination_iata="JFK", distance_km=6200, destination_country="US",
+                  airline_iata="LH")
+    text = M.flight_rights(jfk)
+    assert "€600 per person" in text and "€300 if you arrive 3-4 hours late" in text
+    assert "4+ hours" in text
+    inbound = replace(jfk, origin_country="US", destination_country="DE", airline_iata="AA", number="AA100")
+    assert "doesn't cover this flight" in M.flight_rights(inbound)

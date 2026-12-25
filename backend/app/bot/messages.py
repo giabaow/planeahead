@@ -19,7 +19,8 @@ WELCOME = (
     "(you can also write 'today' or 'tomorrow' instead of the date)\n\n"
     "/myflights - flights you're tracking\n"
     "/stop LH192 - stop tracking a flight\n"
-    "/rights - what you're owed for long delays in the EU\n"
+    "/rights LH192 - what you could be owed for a long delay\n"
+    "/demo - see a real delay alert\n"
     "/help - how it works"
 )
 
@@ -117,8 +118,8 @@ def delay_alert(info: FlightInfo, e: DelayEstimate, changed: bool = False) -> st
         f"{head}: {info.number} {route(info)} will probably leave {_range(e)} late "
         f"(around {_new_time(info, e)} instead of {_hm(info.sched_dep_local)}).\n\n"
         f"{_why(info, e)}\n\n"
-        "Still go to the airport on time: delays can shrink. If you arrive 3+ hours late, "
-        "see /rights."
+        "Still go to the airport on time: delays can shrink."
+        + (f"\n\n{rights_hint(info, e)}" if rights_hint(info, e) else "")
     ).replace("\n\n\n\n", "\n\n")
 
 
@@ -139,3 +140,73 @@ def cancelled(info: FlightInfo) -> str:
 
 def flight_list(lines: list[str]) -> str:
     return "Flights you're tracking:\n\n" + "\n".join(f"• {line}" for line in lines)
+
+
+# ---------- rights for one flight (EU261 calculator) ----------
+
+def _intra_eu(info: FlightInfo) -> bool:
+    from app.rights.eu261 import COVERED
+    return (info.origin_country or "").upper() in COVERED and (info.destination_country or "").upper() in COVERED
+
+
+def flight_rights(info: FlightInfo) -> str:
+    """What this specific flight could be owed if it arrives 3+ hours late."""
+    from app.rights.eu261 import EU_CARRIERS, Situation, care_threshold_min, evaluate
+    if info.distance_km is None or not info.origin_country:
+        return RIGHTS
+    r = evaluate(Situation(
+        distance_km=info.distance_km,
+        departure_country=info.origin_country,
+        arrival_country=info.destination_country,
+        operating_carrier_eu=(info.airline_iata or info.number[:2]) in EU_CARRIERS,
+        scheduled_departure=info.sched_dep.date(),
+        arrival_delay_min=240,  # "a long delay": full amount
+    ))
+    head = f"Your rights for {info.number} {route(info)} ({info.distance_km:,.0f} km):\n\n"
+    if r.error:
+        return head + "This flight falls under the new EU rules from 23 Oct 2027, which I don't cover yet."
+    if not r.covered:
+        return head + ("EU261 doesn't cover this flight: it doesn't leave the EU, and it isn't an EU "
+                       "airline flying into the EU. Local rules may apply.")
+    amount = f"€{r.compensation_eur} per person"
+    if r.compensation_eur == 600:
+        amount += " (the airline may pay €300 if you arrive 3-4 hours late)"
+    care_h = care_threshold_min(info.distance_km, _intra_eu(info))[0] // 60
+    return head + (
+        f"• If you arrive 3+ hours late: you may be owed {amount}.\n"
+        f"• If departure is delayed {care_h}+ hours: the airline must give you meals and drinks "
+        "(and a hotel if you're stuck overnight).\n"
+        "• After 5 hours you can ask for a refund instead of flying.\n\n"
+        "Not owed for 'extraordinary' causes like severe weather or air traffic control. Technical "
+        "problems and the airline's own strikes usually count.\n\n"
+        "General information, not legal advice."
+    )
+
+
+def rights_hint(info: FlightInfo, e: DelayEstimate) -> str:
+    """A short line for delay alerts, only when the delay gets long."""
+    from app.rights.eu261 import care_threshold_min
+    if info.distance_km is None or not info.origin_country:
+        return ""
+    if e.delay_min >= 180:
+        return f"This could mean compensation if you arrive 3+ hours late: see /rights {info.number}"
+    if e.delay_min >= care_threshold_min(info.distance_km, _intra_eu(info))[0]:
+        return f"At this delay the airline must offer meals and drinks. See /rights {info.number}"
+    return ""
+
+
+# ---------- demo ----------
+
+DEMO_INTRO = (
+    "🎬 Demo: replaying a real case recorded on 24 Dec 2026, 30 minutes before departure.\n"
+    "Everything below is the bot's real output for that moment."
+)
+
+
+def demo_outcome(predicted: int) -> str:
+    return (
+        "📊 What actually happened: U27174 took off at 15:46, so it left the gate roughly 26 minutes late. "
+        f"PlaneAhead had predicted {predicted} minutes, from the incoming plane alone.\n\n"
+        "It still landed in Barcelona on time (17:35, schedule 17:45), so no compensation was due. "
+        "Try /rights after tracking a flight, or /track your own flight."
+    )

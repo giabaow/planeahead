@@ -45,6 +45,9 @@ class FlightInfo:
     registration: str | None
     model: str | None
     incoming: Incoming | None = None
+    distance_km: float | None = None
+    origin_country: str | None = None
+    destination_country: str | None = None
 
     @property
     def cancelled(self) -> bool:
@@ -95,6 +98,9 @@ def parse_flight(data, date: str) -> FlightInfo | None:
             gate=dep.get("gate"),
             registration=((f.get("aircraft") or {}).get("reg") or "").replace(" ", "") or None,
             model=(f.get("aircraft") or {}).get("model"),
+            distance_km=(f.get("greatCircleDistance") or {}).get("km"),
+            origin_country=(dep.get("airport") or {}).get("countryCode"),
+            destination_country=(arr.get("airport") or {}).get("countryCode"),
         )
     return None
 

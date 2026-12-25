@@ -98,6 +98,7 @@ cases:
 
   - id: T13  # connection: first leg short delay, missed connection, 4 h late at final destination
     route: BER-FRA-LIS, one booking
+    connecting: true
     distance_km: 2300   # BER->LIS great-circle, not sum of legs
     intra_eu: true
     departure_country: DE

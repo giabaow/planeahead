@@ -85,7 +85,9 @@ class Bot:
         if cmd in ("/start", "/help") and not args:
             await self.tg.send(chat_id, M.WELCOME if cmd == "/start" else M.HELP)
         elif cmd == "/rights":
-            await self.tg.send(chat_id, M.RIGHTS)
+            await self.rights(chat_id, args)
+        elif cmd == "/demo":
+            await self.demo(chat_id)
         elif cmd == "/track":
             await self.track(chat_id, args)
         elif cmd == "/myflights":
@@ -126,6 +128,34 @@ class Bot:
             ))
             s.commit()
         await self.tg.send(chat_id, M.tracking_started(info))
+
+    async def rights(self, chat_id: int, args: list[str]) -> None:
+        if not args:
+            await self.tg.send(chat_id, M.RIGHTS)
+            return
+        number = normalize_flight_number(args[0])
+        with store.session() as s:
+            mine = [f for f in store.active_for_chat(s, chat_id) if f.flight_number == number]
+        d = mine[0].flight_date if mine else datetime.now(UTC).date().isoformat()
+        try:
+            info = await self.adb.get_flight(number, d, with_incoming=False)
+        except Exception as e:
+            log.warning("rights lookup failed for %s: %s", number, safe_error(e))
+            await self.tg.send(chat_id, M.SERVICE_DOWN)
+            return
+        await self.tg.send(chat_id, M.flight_rights(info) if info else M.RIGHTS)
+
+    async def demo(self, chat_id: int, pause_s: float = 2.0) -> None:
+        from app.bot.demo import U27174
+        e = estimate(snapshot_from(U27174))
+        await self.tg.send(chat_id, M.DEMO_INTRO)
+        await asyncio.sleep(pause_s)
+        await self.tg.send(chat_id, M.tracking_started(U27174))
+        await asyncio.sleep(pause_s)
+        await self.tg.send(chat_id, M.delay_alert(U27174, e))
+        await asyncio.sleep(pause_s)
+        await self.tg.send(chat_id, M.demo_outcome(e.delay_min))
+        await self.tg.send(chat_id, M.flight_rights(U27174))
 
     async def my_flights(self, chat_id: int) -> None:
         with store.session() as s:
