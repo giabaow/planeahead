@@ -95,6 +95,8 @@ def make_bot(monkeypatch):
         "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool))
     store.init()
     monkeypatch.setattr(botmain, "local_today", lambda now=None: TODAY)
+    from app.bot.assistant import Assistant
+    monkeypatch.setattr(Assistant, "_now", staticmethod(lambda: datetime(2026, 12, 28, 6, 0, tzinfo=UTC)))
 
     def build(reply=None, fail=False, departures=()):
         adb = SearchADB({
@@ -118,7 +120,7 @@ def tracked(chat=42):
 def test_plain_language_track_asks_before_tracking(make_bot):
     bot = make_bot({"intent": "track", "flights": [flight(flight_number="LH192", date=DATE)]})
     reply = say(bot, "I'm flying LH192 tomorrow, keep an eye on it")
-    assert reply.startswith("Did you mean LH192 FRA → BER, 2026-12-28 15:45?")
+    assert reply.startswith("Did you mean LH192 FRA → BER, tomorrow 15:45?")
     assert tracked() == []                           # nothing tracked yet
     assert "Tracking LH192" in say(bot, "yes")
     assert tracked() == ["LH192"]
@@ -126,7 +128,8 @@ def test_plain_language_track_asks_before_tracking(make_bot):
 
 def test_question_without_flight_number_searches_departures(make_bot):
     from app.services.aerodatabox import Departure
-    tz = datetime(2026, 12, 28, 7, 10).astimezone().tzinfo
+    from datetime import timedelta, timezone
+    tz = timezone(timedelta(hours=1))  # CET
     deps = [Departure("FR1234", "FR", "BCN", datetime(2026, 12, 28, 7, 10, tzinfo=tz)),
             Departure("FR9", "FR", "STN", datetime(2026, 12, 28, 8, 0, tzinfo=tz)),
             Departure("U22", "U2", "BCN", datetime(2026, 12, 28, 9, 0, tzinfo=tz))]
@@ -134,7 +137,7 @@ def test_question_without_flight_number_searches_departures(make_bot):
         date=DATE, airline_iata="FR", origin_iata="BER", destination_iata="BCN", time_of_day="morning")]},
         departures=deps)
     reply = say(bot, "Will my Ryanair from Berlin to Barcelona tomorrow morning be late?")
-    assert reply.startswith("Did you mean FR1234 BER → BCN, 2026-12-28 07:10?")   # only the matching one
+    assert reply.startswith("Did you mean FR1234 BER → BCN, tomorrow 07:10?")   # only the matching one
 
 
 def test_status_of_tracked_flight_runs_a_live_check(make_bot):
@@ -183,3 +186,52 @@ def test_without_ai_key_free_text_gets_the_welcome(monkeypatch):
         "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool))
     bot = botmain.Bot(FakeTelegram(), FakeADB({}), None)
     assert say(bot, "hello").startswith("Hi! I'm PlaneAhead")
+
+
+
+# ---------- fixes from the first live try (25 Dec) ----------
+
+def _deps():
+    from app.services.aerodatabox import Departure
+    return [Departure("LH186", "LH", "BER", datetime(2026, 12, 28, 5, 45, tzinfo=UTC)),   # already gone
+            Departure("LH192", "LH", "BER", datetime(2026, 12, 28, 14, 45, tzinfo=UTC)),
+            Departure("LH194", "LH", "BER", datetime(2026, 12, 28, 15, 45, tzinfo=UTC))]
+
+
+def search_bot(make_bot):
+    return make_bot({"intent": "status", "flights": [flight(
+        date=DATE, airline_iata="LH", origin_iata="FRA", destination_iata="BER", time_of_day="afternoon")]},
+        departures=_deps())
+
+
+def test_search_leaves_out_flights_that_already_left(make_bot):
+    reply = say(search_bot(make_bot), "Will my Lufthansa from Frankfurt to Berlin be late?")
+    assert "LH186" not in reply and "1. LH192" in reply and "2. LH194" in reply
+
+
+def test_copied_line_counts_as_choosing_that_number(make_bot):
+    bot = search_bot(make_bot)
+    say(bot, "Will my Lufthansa from Frankfurt to Berlin be late?")
+    reply = say(bot, "1. LH192 FRA → BER, tomorrow 15:45")
+    assert "Tracking LH192" in reply and tracked() == ["LH192"]
+
+
+def test_yes_with_a_question_tracks_and_answers(make_bot):
+    bot = make_bot({"intent": "track", "flights": [flight(flight_number="LH192", date=DATE)]})
+    say(bot, "keep an eye on LH192 tomorrow")
+    bot.assistant.ai.reply = {"intent": "status", "flights": []}
+    reply = say(bot, "yes will my flight be late?")
+    assert tracked() == ["LH192"]
+    assert any("Tracking LH192" in t for _, t in bot.tg.sent)
+    assert "LH192" in reply and "late" in reply                # answered for the flight just tracked
+
+
+def test_rights_question_uses_the_tracked_flight(make_bot):
+    bot = make_bot({"intent": "rights", "flights": []})
+    with_distance = {**OUR, "greatCircleDistance": {"km": 432.0},
+                     "departure": {**OUR["departure"], "airport": {**OUR["departure"]["airport"], "countryCode": "DE"}},
+                     "arrival": {**OUR["arrival"], "airport": {**OUR["arrival"]["airport"], "countryCode": "DE"}}}
+    bot.adb.legs_by_path[f"/flights/number/LH192/{DATE}"] = [with_distance]
+    asyncio.run(bot.track(42, ["LH192", DATE]))
+    reply = say(bot, "what am I owed if it's 4 hours late?")
+    assert reply.startswith("Your rights for LH192")

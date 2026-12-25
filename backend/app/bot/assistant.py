@@ -12,9 +12,10 @@ If the model is unavailable or over the daily limit, the bot says so and command
 from __future__ import annotations
 
 import logging
+import re
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime
 
 from app.ai.gemini import AIUnavailable, Gemini
 from app.ai.understand import FlightQuery, read_booking, understand
@@ -47,7 +48,7 @@ class Assistant:
     # ---------- entry points ----------
 
     async def on_text(self, chat_id: int, text: str, today: date) -> None:
-        if chat_id in self.pending and await self._answer_pending(chat_id, text):
+        if chat_id in self.pending and await self._answer_pending(chat_id, text, today):
             return
         if not self._ai_allowed(chat_id, today):
             await self.bot.tg.send(chat_id, M.AI_LIMIT)
@@ -82,7 +83,8 @@ class Assistant:
         if intent == "help":
             await self.bot.tg.send(chat_id, M.HELP)
         elif intent == "rights":
-            await self.bot.rights(chat_id, [numbered[0].flight_number] if numbered else [])
+            number = numbered[0].flight_number if numbered else self._latest_tracked(chat_id)
+            await self.bot.rights(chat_id, [number] if number else [])
         elif intent == "stop":
             if numbered:
                 await self.bot.stop(chat_id, [numbered[0].flight_number])
@@ -128,14 +130,16 @@ class Assistant:
                 day = (q.date or today).isoformat()
                 info = await self.bot.adb.get_flight(q.flight_number, day, with_incoming=False)
                 if info:  # checked against real data
-                    when = f"{info.date} {info.sched_dep_local:%H:%M}"
+                    when = _when(date.fromisoformat(info.date), info.sched_dep_local, today)
                     candidates.append(Candidate(q.flight_number, info.date,
                                                 M.candidate_line(0, q.flight_number, M.route(info), when)))
             elif q.origin_iata:
                 day = (q.date or today).isoformat()
-                for d in (await self.bot.adb.search_departures(
-                        q.origin_iata, day, q.time_of_day, q.airline_iata, q.destination_iata))[:MAX_CANDIDATES]:
-                    when = f"{day} {d.sched_local:%H:%M}"
+                found = await self.bot.adb.search_departures(
+                    q.origin_iata, day, q.time_of_day, q.airline_iata, q.destination_iata)
+                upcoming = [d for d in found if d.sched_local > self._now()]  # not already gone
+                for d in upcoming[:MAX_CANDIDATES]:
+                    when = _when(q.date or today, d.sched_local, today)
                     candidates.append(Candidate(d.number, day, M.candidate_line(
                         0, d.number, f"{q.origin_iata} → {d.destination_iata or '?'}", when)))
             elif len(flights) == 1:
@@ -151,29 +155,55 @@ class Assistant:
         self.pending[chat_id] = (candidates, booking or len(candidates) == 1)
         await self.bot.tg.send(chat_id, text + (f"\n\n{note}" if note else ""))
 
-    async def _answer_pending(self, chat_id: int, text: str) -> bool:
-        """Handle 'yes' / 'no' / a number. Returns False if the text isn't an answer."""
+    async def _answer_pending(self, chat_id: int, text: str, today: date) -> bool:
+        """Handle 'yes' / 'no' / a number, also with more text after it ("yes, will it be late?"
+        or the copied line "1. LH186 ..."). Returns False if the text isn't an answer."""
         candidates, all_ok = self.pending[chat_id]
-        answer = text.strip().lower().rstrip("!.")
-        if answer in NO:
+        m = re.match(r"^\s*(\d+)\b[.)]?\s*(.*)$", text, re.S)
+        word, rest = (re.match(r"^\s*([^\W\d_]+)[\s,.!]*(.*)$", text, re.S) or re.match("()(.*)", text, re.S)).groups()
+        word = word.lower()
+        if m is None and word in NO:
             del self.pending[chat_id]
             await self.bot.tg.send(chat_id, M.CANCELLED_PENDING)
             return True
-        if answer in YES and all_ok:
+        if m is not None:
+            n = int(m.group(1))
+            if not 1 <= n <= len(candidates):
+                await self.bot.tg.send(chat_id, M.PICK_AGAIN)
+                return True
+            chosen = [candidates[n - 1]]
+            # the copied line ("1. LH186 FRA → BER ...") isn't a follow-up question
+            rest = "" if candidates[n - 1].number in m.group(2).replace(" ", "") else m.group(2)
+        elif word in YES:
+            if not all_ok:
+                await self.bot.tg.send(chat_id, M.PICK_AGAIN)
+                return True
             chosen = candidates
-        elif answer.isdigit() and 1 <= int(answer) <= len(candidates):
-            chosen = [candidates[int(answer) - 1]]
-        elif answer in YES or answer.isdigit():
-            await self.bot.tg.send(chat_id, M.PICK_AGAIN)
-            return True
         else:
             del self.pending[chat_id]  # they moved on: treat it as a new message
             return False
         del self.pending[chat_id]
         for c in chosen:
             await self.bot.track(chat_id, [c.number, c.date])
+        if len(rest.split()) >= 2:  # "yes, will it be late?": answer the rest too
+            await self.on_text(chat_id, rest, today)
         return True
+
+    def _latest_tracked(self, chat_id: int) -> str | None:
+        with store.session() as s:
+            mine = store.active_for_chat(s, chat_id)
+        return max(mine, key=lambda f: f.created_at).flight_number if mine else None
+
+    @staticmethod
+    def _now() -> datetime:
+        return datetime.now(UTC)
 
     def _ai_allowed(self, chat_id: int, today: date) -> bool:
         self.usage[(chat_id, today)] += 1
         return self.usage[(chat_id, today)] <= AI_CALLS_PER_CHAT_PER_DAY
+
+
+def _when(day: date, t: datetime, today: date) -> str:
+    """'today 15:45', 'tomorrow 07:10' or 'Mon 29 Dec 07:10'."""
+    label = {0: "today", 1: "tomorrow"}.get((day - today).days, f"{day:%a %d %b}")
+    return f"{label} {t:%H:%M}"
