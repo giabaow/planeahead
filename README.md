@@ -10,6 +10,11 @@ Try it: [@PlaneAheadBot](https://t.me/PlaneAheadBot) (runs while the demo machin
 
 > Status: working MVP slice for a demo. Not yet hosted 24/7. Not legal advice.
 
+<p align="center">
+  <img src="docs/images/planeahead-telegram.png" alt="PlaneAhead in Telegram: tracking LH1130 Frankfurt to Barcelona, /myflights showing no delay signs, and /rights for LH192 showing €250 compensation for a 3+ hour delay" width="480">
+</p>
+<p align="center"><i>Live on 25 Dec 2026: tracking a real Lufthansa flight, checking it, and the rights card for LH192.</i></p>
+
 ---
 
 ## Demo script (about 3 minutes)
