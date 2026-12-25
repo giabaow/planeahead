@@ -71,7 +71,8 @@ def _t(leg: dict, which: str, kind: str = "utc") -> datetime | None:
 
 
 def normalize_flight_number(raw: str) -> str:
-    return raw.replace(" ", "").upper()
+    """'lh 192,' -> 'LH192': drop spaces and punctuation people type around it."""
+    return "".join(ch for ch in raw if ch.isalnum()).upper()
 
 
 def parse_flight(data, date: str) -> FlightInfo | None:

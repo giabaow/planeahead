@@ -355,3 +355,10 @@ def test_previous_evening_leg_is_not_taken_for_the_requested_day():
     late = leg("XY 123", "EDDF", "FRA", "LEMD", "MAD", "2026-12-27 22:30Z", "2026-12-27 23:30+01:00",
                "2026-12-28 00:55Z")
     assert parse_flight([late], DATE) is None                           # asked for the 28th, got the 27th
+
+
+
+def test_punctuation_around_flight_number_is_ignored(bot):
+    asyncio.run(bot.handle(msg(f"/track LH192 {DATE}")))
+    asyncio.run(bot.handle(msg("/stop LH192,")))
+    assert "stopped tracking LH192" in bot.tg.sent[-1][1]
